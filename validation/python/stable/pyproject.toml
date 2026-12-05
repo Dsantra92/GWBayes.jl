@@ -1,0 +1,8 @@
+[project]
+name = "bilby-oracle-stable"
+version = "0.0.0"
+requires-python = "==3.12.12"
+dependencies = ["bilby", "numpy==2.3.5"]
+
+[tool.uv.sources]
+bilby = { git = "https://github.com/bilby-dev/bilby", rev = "4d9b8b874cb944712305da7cbf62c0b844483fa3" }
