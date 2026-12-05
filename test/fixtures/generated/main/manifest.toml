@@ -1,0 +1,12 @@
+schema_version = 1
+profile = "main"
+bilby_commit = "8ee582ac16e4d77edbb9cf1955c3870fb6a8623c"
+bilby_version = "3.1.0.dev12+g8ee582ac1"
+python_version = "3.12.12"
+legacy_psd_normalization = false
+fixture = "gaussian_regression.toml"
+sha256 = "253cdbff54364e505ffcd8bcd6d7a3bf9bec3227da80bc64f23e2ce266ad8709"
+
+[dependencies]
+numpy = "2.3.5"
+scipy = "1.18.1"

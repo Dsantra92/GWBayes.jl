@@ -25,8 +25,9 @@ of the package and clean depots. The Julia 1.10.0 tests also passed with
 | macOS arm64 | 1.10.0, 1.13.3 |
 | Linux x86_64 (emulated containers) | 1.10.14, 1.13.3 |
 
-The local Python Bilby checkout under `upstream/bilby/` is used as reference
-source. Loading and testing the Julia core requires only Julia.
+The core tests verify checked-in Gaussian regression fixtures from two Python
+Bilby revisions using Julia alone. See the [Python reference harness](validation/python/README.md)
+to regenerate the fixtures or check their hashes.
 
 The [generic integration environment](test/environments/README.md) pins
 Turing, BAT, NestedSamplers, and HDF5 separately from the core.

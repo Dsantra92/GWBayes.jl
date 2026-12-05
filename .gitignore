@@ -1,2 +1,4 @@
 /Manifest.toml
 /upstream/bilby/
+/validation/python/*/.venv/
+/validation/python/**/__pycache__/
