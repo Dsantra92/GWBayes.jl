@@ -1,12 +1,44 @@
-schema_version = 1
+schema_version = 2
 profile = "main"
 bilby_commit = "8ee582ac16e4d77edbb9cf1955c3870fb6a8623c"
 bilby_version = "3.1.0.dev12+g8ee582ac1"
 python_version = "3.12.12"
 legacy_psd_normalization = false
-fixture = "gaussian_regression.toml"
-sha256 = "253cdbff54364e505ffcd8bcd6d7a3bf9bec3227da80bc64f23e2ce266ad8709"
 
 [dependencies]
 numpy = "2.3.5"
 scipy = "1.18.1"
+
+[fixtures]
+
+[fixtures.gaussian_regression]
+file = "gaussian_regression.toml"
+sha256 = "67433b4a6f9797bbf52bc8099a7872d2b443017aeb82d63b31b0c8f64430fd2c"
+
+[fixtures.sampled_noise_regression]
+file = "sampled_noise_regression.toml"
+sha256 = "452a2f8ad4b0407cc20f2b267f7a02f5a91dfa245a5c5994afb8988306a6faf4"
+
+[fixtures.scalar_and_correlated_gaussian_prior]
+file = "scalar_and_correlated_gaussian_prior.toml"
+sha256 = "958691ff817ae7eea5fec356f1b597831aaf8f96be3a803b379c56c4644eafe6"
+
+[fixtures.dirichlet_prior]
+file = "dirichlet_prior.toml"
+sha256 = "4627f719aa4d4ba4e59019b179e20d6d45a326459406d493bd585dbbe51988c8"
+
+[fixtures.nested_conditional_prior]
+file = "nested_conditional_prior.toml"
+sha256 = "ff00a11045c8c9de29c292318382278eb35d99ca5e7e29ab95b6c89b349bf379"
+
+[fixtures.half_box_constraint]
+file = "half_box_constraint.toml"
+sha256 = "da563c44568c9a364314a505c815e58a9f615ac37661c7b03ac1190d83b589ef"
+
+[fixtures.gaussian_mixture]
+file = "gaussian_mixture.toml"
+sha256 = "f250736aba96874061663643a2d3246966bf2ab32ac8c92b7e524b9d03b0dfad"
+
+[fixtures.synthetic_gw_psd]
+file = "synthetic_gw_psd.toml"
+sha256 = "992e20ba5c775b70d12b1b91b670b773a434140f82a905aebb8bc43828393dc1"

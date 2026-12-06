@@ -1,0 +1,13 @@
+schema_version = 2
+case = "dirichlet_prior"
+profile = "main"
+n_dim = 3
+parameters = ["w0", "w1"]
+points = [[0.2, 0.3], [0.5, 0.25], [0.0, 0.5], [0.4, 0.6], [-0.1, 0.3], [0.7, 0.5]]
+point_classifications = ["valid", "valid", "boundary", "boundary", "invalid", "invalid"]
+log_prior = [0.69314718056, 0.69314718056, 0.69314718056, 0.69314718056, -inf, -inf]
+cube_points = [[0.25, 0.5], [0.5, 0.25], [0.75, 0.8]]
+rescaled = [[0.133974596216, 0.433012701892], [0.292893218813, 0.176776695297], [0.5, 0.4]]
+observation_unit = "dimensionless"
+construction = "Fixed simplex and unit-cube points for 3-component symmetric Dirichlet(1,1,1) prior"
+prior_normalization = "normalised_simplex_density"

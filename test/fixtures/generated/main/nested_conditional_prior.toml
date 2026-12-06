@@ -1,0 +1,15 @@
+schema_version = 2
+case = "nested_conditional_prior"
+profile = "main"
+parameters = ["x", "y"]
+points = [[0.8, 0.4], [0.5, 0.1], [0.5, 0.0], [0.5, 0.5], [0.4, 0.8], [1.2, 0.3], [0.5, -0.1]]
+point_classifications = ["valid", "valid", "boundary", "boundary", "invalid", "invalid", "invalid"]
+log_prior = [0.223143551314, 0.69314718056, 0.69314718056, 0.69314718056, -inf, -inf, -inf]
+cube_points = [[0.5, 0.25], [0.8, 0.5], [0.2, 0.75]]
+rescaled = [[0.5, 0.125], [0.8, 0.4], [0.2, 0.15]]
+analytic_evidence_L_equals_x = 0.5
+uniform_triangle_evidence_L_equals_x = 0.666666666667
+uniform_triangle_posterior_mean_L_equals_x = [0.75, 0.375]
+observation_unit = "dimensionless"
+construction = "Flat marginal x~Uniform(0,1) with conditional y|x~Uniform(0,x), contrasted with uniform triangle"
+prior_normalization = "normalised_conditional_product"

@@ -1,0 +1,17 @@
+schema_version = 2
+case = "half_box_constraint"
+profile = "main"
+parameters = ["x", "y"]
+random_seed = 20261205
+x_constraint_bounds = [0.0, 0.5]
+points = [[0.25, 0.4], [0.1, 0.8], [0.0, 0.5], [0.5, 0.5], [0.7, 0.4], [0.25, 1.2]]
+point_classifications = ["valid", "valid", "boundary", "boundary", "invalid", "invalid"]
+log_prior_normalized = [0.69314718056, 0.69314718056, -inf, -inf, -inf, -inf]
+log_prior_unnormalized = [0.0, 0.0, -inf, -inf, -inf, -inf]
+analytic_unit_likelihood_evidence_normalized = 1.0
+analytic_unit_likelihood_evidence_masked = 0.5
+analytic_linear_2x_evidence_normalized = 0.5
+analytic_linear_2x_evidence_masked = 0.25
+observation_unit = "dimensionless"
+construction = "Unit box Uniform(0,1)^2 with Constraint(0 <= x <= 0.5) evaluated normalized and unnormalized"
+prior_normalization = "constrained_box_normalized_and_unnormalized"
