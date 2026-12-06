@@ -25,4 +25,4 @@ jobs:
         with:
           version: ${{ matrix.julia }}
       - name: Load and test Bilby
-        run: julia --startup-file=no --project=. -e 'using Bilby, Pkg; Pkg.test()'
+        run: julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(); using Bilby; Pkg.test()'
