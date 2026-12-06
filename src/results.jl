@@ -97,17 +97,19 @@ function normalize_log_weights(log_weights::AbstractVector{<:Real})
 end
 
 """
-    Samples(parameters::NamedTuple; log_likelihood, log_prior, log_weight)
-    Samples(prior, draws; log_likelihood, log_prior, log_weight)
+    Samples(parameters::NamedTuple; log_likelihood, log_prior, log_weight, chain, iteration)
+    Samples(prior, draws; kwargs...)
 
 A column table of samples. `parameters` holds one column per parameter, fixed
 parameters included, so that each row is a complete parameter point. A column
 of an array-valued parameter holds one array per row.
 
-The optional columns `log_likelihood`, `log_prior` and `log_weight` are
-`nothing` when unavailable. `log_likelihood` is the absolute log likelihood.
-`log_weight` holds log posterior weights, normalized on construction so that
-the weights sum to one. Samples without `log_weight` are equally weighted.
+The optional columns `log_likelihood`, `log_prior`, `log_weight`, `chain` and
+`iteration` are `nothing` when unavailable. `log_likelihood` is the absolute
+log likelihood. `log_weight` holds log posterior weights, normalized on
+construction so that the weights sum to one. Samples without `log_weight` are
+equally weighted. `chain` and `iteration` number the Markov chain and the
+iteration that produced each row, and come together.
 
 The second form builds the columns for a prior from `draws`, which is a matrix
 with one row per draw and one column per coordinate in sample order, or a
@@ -122,12 +124,16 @@ struct Samples{names, C <: Tuple}
     log_likelihood::Union{Nothing, Vector{Float64}}
     log_prior::Union{Nothing, Vector{Float64}}
     log_weight::Union{Nothing, Vector{Float64}}
+    chain::Union{Nothing, Vector{Int}}
+    iteration::Union{Nothing, Vector{Int}}
 
     function Samples(
             parameters::NamedTuple{names};
             log_likelihood = nothing,
             log_prior = nothing,
             log_weight = nothing,
+            chain = nothing,
+            iteration = nothing,
         ) where {names}
         isempty(names) && throw(ArgumentError("samples need at least one parameter column"))
         for name in names
@@ -147,8 +153,12 @@ struct Samples{names, C <: Tuple}
         if weight_column !== nothing
             weight_column = normalize_log_weights(weight_column).log_weight
         end
+        (chain === nothing) == (iteration === nothing) ||
+            throw(ArgumentError("the chain and iteration columns must be given together"))
+        chain_column = _index_column(chain, rows, "chain")
+        iteration_column = _index_column(iteration, rows, "iteration")
         return new{names, typeof(values(parameters))}(
-            parameters, likelihood_column, prior_column, weight_column,
+            parameters, likelihood_column, prior_column, weight_column, chain_column, iteration_column,
         )
     end
 end
@@ -162,6 +172,16 @@ function _auxiliary_column(column::AbstractVector{<:Real}, rows, name)
 end
 function _auxiliary_column(column, rows, name)
     throw(ArgumentError("column $name must be a vector of real numbers or `nothing`, found $(typeof(column))"))
+end
+
+_index_column(::Nothing, rows, name) = nothing
+function _index_column(column::AbstractVector{<:Integer}, rows, name)
+    length(column) == rows ||
+        throw(DimensionMismatch("column $name has $(length(column)) rows, expected $rows"))
+    return Vector{Int}(column)
+end
+function _index_column(column, rows, name)
+    throw(ArgumentError("column $name must be a vector of integers or `nothing`, found $(typeof(column))"))
 end
 
 function Samples(prior, draws::AbstractMatrix{<:Real}; kwargs...)
@@ -192,7 +212,7 @@ parameter_names(::Samples{names}) where {names} = names
 
 function _auxiliary_columns(samples::Samples)
     names = Symbol[]
-    columns = Vector{Float64}[]
+    columns = AbstractVector[]
     for name in RESERVED_NAMES
         column = getfield(samples, name)
         column === nothing && continue
@@ -253,6 +273,8 @@ end
 The outcome of a sampler run, as returned by [`run_sampler`](@ref).
 
 - `posterior` is a [`Samples`](@ref) table of equally weighted posterior draws.
+  Draws of several Markov chains are stacked chain by chain, and the `chain`
+  and `iteration` columns identify each row.
 - `weighted` is a [`Samples`](@ref) table with a `log_weight` column, such as
   the dead points of a nested sampler, or `nothing`.
 - `evidence` is an [`Evidence`](@ref) whose unavailable fields are `missing`.

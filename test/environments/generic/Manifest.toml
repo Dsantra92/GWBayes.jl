@@ -424,6 +424,10 @@ deps = ["Distributions", "LogExpFunctions", "Random", "Tables"]
 path = "../../.."
 uuid = "a856380d-28d0-4c9e-967b-3eae64fe5535"
 version = "0.1.0"
+weakdeps = ["Turing"]
+
+    [deps.Bilby.extensions]
+    BilbyTuringExt = "Turing"
 
 [[deps.Calculus]]
 deps = ["LinearAlgebra"]

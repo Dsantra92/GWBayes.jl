@@ -125,6 +125,26 @@ import Tables
         weighted_only = Samples(prior, draws; log_weight = [0.0, 0.0, 0.0])
         @test Tables.schema(weighted_only).names == (:amplitude, :offsets, :count, :template, :scale, :log_weight)
 
+        # Draws of Markov chains carry their chain and iteration numbers.
+        @test samples.chain === nothing && samples.iteration === nothing
+        chained = Samples(prior, draws; log_likelihood = [-1.0, -2, -3], chain = [1, 1, 2], iteration = Int32[11, 12, 11])
+        @test chained.chain == [1, 1, 2]
+        @test chained.iteration == [11, 12, 11] && chained.iteration isa Vector{Int}
+        @test Tables.schema(chained).names ==
+              (:amplitude, :offsets, :count, :template, :scale, :log_likelihood, :chain, :iteration)
+        @test Tables.schema(chained).types[end - 2:end] == (Float64, Int, Int)
+        row = Tables.rowtable(chained)[3]
+        @test row.chain == 2 && row.iteration == 11 && row.log_likelihood == -3.0
+        @test chained[3] == samples[3]
+        @test_throws r"chain and iteration columns must be given together" Samples(prior, draws; chain = [1, 1, 2])
+        @test_throws r"chain and iteration columns must be given together" Samples(prior, draws; iteration = 1:3)
+        @test_throws DimensionMismatch Samples(prior, draws; chain = [1, 1], iteration = [1, 2, 3])
+        @test_throws r"column iteration must be a vector of integers" Samples(
+            prior, draws; chain = [1, 1, 2], iteration = [1.0, 2.0, 1.0],
+        )
+        @test_throws r"chain is reserved" Samples((chain = [1.0],))
+        @test_throws r"iteration is reserved" IndependentPrior(iteration = Normal())
+
         @test_throws DimensionMismatch Samples(prior, draws[:, 1:3])
         @test_throws r"missing sampled parameter count" Samples(prior, [(amplitude = 0.0, offsets = [0.0, 0.0])])
         @test_throws DimensionMismatch Samples(prior, draws; log_likelihood = [-1.0, -2.0])

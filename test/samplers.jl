@@ -57,6 +57,44 @@ function Bilby.run_backend(rng, problem, sampler::PriorWalk; draws = 4)
     return Bilby.SamplerOutput(; draws = matrix)
 end
 
+# A Markov chain backend that numbers its draws by chain and iteration.
+struct ChainedWalk end
+Bilby.capabilities(::ChainedWalk) = SamplerCapabilities()
+function Bilby.run_backend(rng, problem::BayesianProblem, ::ChainedWalk; draws = 3, chains = 2, warmup = 10)
+    points = [rand(rng, problem.prior) for _ in 1:(draws * chains)]
+    return Bilby.SamplerOutput(;
+        draws = points,
+        log_likelihood = [log_likelihood(problem, point) for point in points],
+        chain = repeat(1:chains; inner = draws),
+        iteration = repeat((warmup + 1):(warmup + draws); outer = chains),
+    )
+end
+
+# A model of another package, which has no Bilby prior, and its backend.
+struct ForeignModel
+    scale::Float64
+end
+struct ForeignModelSampler
+    layout::Symbol
+end
+Bilby.capabilities(::ForeignModelSampler) = SamplerCapabilities()
+function Bilby.run_backend(rng, model::ForeignModel, sampler::ForeignModelSampler; draws = 4)
+    points = map(1:draws) do _
+        (rate = model.scale * rand(rng), pair = (shift = randn(rng), weights = rand(rng, 2)), grid = rand(rng, 2, 2))
+    end
+    columns = (rate = map(p -> p.rate, points), pair = map(p -> p.pair, points), grid = map(p -> p.grid, points))
+    parameters = sampler.layout === :columns ? columns :
+        sampler.layout === :rows ? points : sampler.layout === :empty ? empty(points) : reduce(hcat, columns.rate)
+    return Bilby.SamplerOutput(;
+        draws = parameters,
+        log_likelihood = zeros(draws),
+        log_prior = fill(-log(model.scale), draws),
+        chain = ones(Int, draws),
+        iteration = collect(1:draws),
+        native = points,
+    )
+end
+
 # Backends that break the contract in one way each.
 struct SilentEvidence end
 Bilby.capabilities(::SilentEvidence) = SamplerCapabilities(; evidence = true, evidence_error = true, weighted_samples = true)
@@ -285,6 +323,54 @@ end
         weighted = run_sampler(arrays; sampler = PriorMonteCarlo(draws = 300), seed = 2, posterior_draws = 20)
         @test weighted.weighted.parameters.offsets isa Vector{Vector{Float64}}
         @test weighted.posterior.log_likelihood[20] == log_likelihood(arrays, weighted.posterior[20])
+    end
+
+    @testset "chain and iteration axes" begin
+        result = run_sampler(problem; sampler = ChainedWalk(), seed = 8, draws = 5, chains = 3, warmup = 100)
+        posterior = result.posterior
+        @test length(posterior) == 15
+        @test posterior.chain == repeat(1:3; inner = 5)
+        @test posterior.iteration == repeat(101:105; outer = 3)
+        @test Tables.schema(posterior).names[end - 3:end] == (:log_likelihood, :log_prior, :chain, :iteration)
+        @test posterior.log_prior[7] == log_prior(problem, posterior[7])
+        @test result.provenance.settings == (draws = 5, chains = 3, warmup = 100)
+        # Backends without chains leave the columns out.
+        @test run_sampler(problem; sampler = PriorWalk(), seed = 8).posterior.chain === nothing
+    end
+
+    @testset "models without a Bilby prior" begin
+        model = ForeignModel(4.0)
+        for layout in (:columns, :rows)
+            result = run_sampler(model; sampler = ForeignModelSampler(layout), seed = 9, draws = 6, label = "foreign")
+            posterior = result.posterior
+            @test length(posterior) == 6
+            @test sampled_names(result) == (:rate, :pair, :grid)
+            @test fixed_names(result) == ()
+            @test coordinate_names(result) ==
+                  ["rate", "pair.shift", "pair.weights[1]", "pair.weights[2]", "grid[1,1]", "grid[2,1]", "grid[1,2]", "grid[2,2]"]
+            @test posterior.parameters.rate == [point.rate for point in result.native]
+            @test posterior[4] == result.native[4]
+            # The backend supplies the log prior, because Bilby cannot evaluate it.
+            @test posterior.log_prior == fill(-log(4.0), 6)
+            @test posterior.log_likelihood == zeros(6)
+            @test posterior.chain == ones(Int, 6) && posterior.iteration == 1:6
+            @test ismissing(result.evidence.log_evidence) && ismissing(result.evidence.log_noise_evidence)
+            @test result.provenance.label == "foreign" && result.provenance.seed == 9
+        end
+        same = run_sampler(model; sampler = ForeignModelSampler(:rows), seed = 9, draws = 6)
+        @test same.posterior.parameters.rate ==
+              run_sampler(model; sampler = ForeignModelSampler(:columns), seed = 9, draws = 6).posterior.parameters.rate
+
+        @test_throws r"the backend returned no draws" run_sampler(model; sampler = ForeignModelSampler(:empty))
+        @test_throws r"must be a vector of parameter points or a NamedTuple of columns" run_sampler(
+            model; sampler = ForeignModelSampler(:matrix),
+        )
+        @test_throws CapabilityError run_sampler(model; sampler = ForeignModelSampler(:rows), require = :evidence)
+        # A backend only samples the problem types it defines.
+        @test_throws r"ForeignModelSampler cannot sample a .*BayesianProblem" run_sampler(
+            problem; sampler = ForeignModelSampler(:rows),
+        )
+        @test_throws r"ChainedWalk cannot sample a .*ForeignModel" run_sampler(model; sampler = ChainedWalk())
     end
 
     @testset "capability checks" begin

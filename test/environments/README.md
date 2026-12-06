@@ -32,14 +32,40 @@ system depots available. The bootstrap requires the exact Julia version
 recorded in the lock and rejects a missing or stale manifest. Keep the
 directory layout intact so that `../../..` resolves to this checkout.
 
+### Integration tests
+
+The integration tests sample with the locked packages and compare the
+posteriors with analytic or quadrature results.
+
+```sh
+JULIA_LOAD_PATH=@:@stdlib \
+  rtk julia --startup-file=no --project=test/environments/generic test/integration/generic.jl --suite smoke
+```
+
+`--suite smoke` runs two chains of 1,000 draws with loose margins, in about
+half a minute after precompilation. `--suite statistical` runs four chains of
+36,000 draws in about a minute. It requires R̂ ≤ 1.01, bulk and tail effective
+sample sizes of at least 400, and each posterior mean within 0.05 posterior
+standard deviations of the truth, counting the 95% Monte Carlo interval. Both
+suites use fixed seeds and require zero divergent transitions.
+
+The Turing tests cover fixed and sampled noise, a correlated prior, a
+dependent prior written as a Turing model, and a likelihood that calls C and
+is sampled with Metropolis-Hastings. They compare the pointwise prior,
+likelihood and transformed density including its Jacobian with the Python
+Bilby fixtures.
+
 ### Verification scope
 
 A fresh installation and combined import passed on macOS arm64 and in an
 emulated Linux x86_64 container. Dependencies emitted warnings about
 undeclared imports. On macOS, the bootstrap and core tests also passed offline
 after moving the checkout and reusing the same depot. The load check skips
-new precompiled caches and uses minimal optimization. Full precompilation,
-sampler behavior, prior transforms and result round trips remain unverified.
+new precompiled caches and uses minimal optimization.
+
+Full precompilation and both Turing suites passed on macOS arm64 only. BAT,
+NestedSamplers, their prior transforms and HDF5 result round trips remain
+unverified.
 
 ## Gravitational waves
 

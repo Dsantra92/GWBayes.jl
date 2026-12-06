@@ -87,8 +87,13 @@ the physical parameters.
 
 - `draws` holds the equally weighted posterior draws, as a matrix with one row
   per draw and one column per coordinate in sample order, or as a vector of
-  parameter points.
+  parameter points. A backend for a model without a Bilby prior can also
+  return a `NamedTuple` of parameter columns.
 - `log_likelihood` holds the log likelihood of each draw, or `nothing`.
+- `log_prior` holds the log prior density of each draw, or `nothing`. For a
+  [`BayesianProblem`](@ref) it is computed from the prior when left out.
+- `chain` and `iteration` number the Markov chain and iteration of each draw,
+  or are `nothing`. Draws of several chains are stacked chain by chain.
 - `weighted_draws`, `weighted_log_likelihood` and `log_weight` describe
   weighted samples in the same way, or are `nothing`. The log weights need not
   be normalized.
@@ -102,6 +107,9 @@ the physical parameters.
 Base.@kwdef struct SamplerOutput
     draws
     log_likelihood = nothing
+    log_prior = nothing
+    chain = nothing
+    iteration = nothing
     weighted_draws = nothing
     weighted_log_likelihood = nothing
     log_weight = nothing
@@ -119,13 +127,26 @@ Run a sampler backend on a problem. A backend defines a method for its sampler
 type and draws all randomness from `rng`. [`run_sampler`](@ref) calls it after
 the capability checks and assembles the result.
 """
-function run_backend end
+function run_backend(rng, problem, sampler; settings...)
+    throw(ArgumentError("$(_type_name(sampler)) cannot sample a $(typeof(problem))"))
+end
 
 """
-    run_sampler(problem::BayesianProblem; sampler, kwargs...) -> SamplingResult
+    Bilby.turing_model(problem::BayesianProblem)
+
+The Turing model that Bilby samples for a problem. It draws the sampled
+parameters as one named tuple `θ` from the prior and adds the log likelihood
+of the problem. Available once Turing is loaded.
+"""
+function turing_model end
+
+"""
+    run_sampler(problem; sampler, kwargs...) -> SamplingResult
     run_sampler(likelihood, prior; sampler, kwargs...) -> SamplingResult
 
 Sample a problem with a sampler backend and return a [`SamplingResult`](@ref).
+`problem` is a [`BayesianProblem`](@ref), or a model of another package that a
+loaded backend supports, such as a Turing model.
 
 - `sampler` selects the backend and holds its configuration.
 - `rng` is the random number generator, by default `Random.default_rng()`.
@@ -143,7 +164,7 @@ A backend that needs gradients is rejected for a likelihood that is not
 differentiable or a prior with discrete parameters.
 """
 function run_sampler(
-        problem::BayesianProblem;
+        problem;
         sampler,
         rng = nothing,
         seed = nothing,
@@ -230,8 +251,8 @@ end
 
 _copy_rng(rng) = hasmethod(copy, Tuple{typeof(rng)}) ? copy(rng) : nothing
 
-function _assemble_result(problem::BayesianProblem, output::SamplerOutput, provenance::Provenance)
-    noise = problem.noise_log_likelihood
+function _assemble_result(problem, output::SamplerOutput, provenance::Provenance)
+    noise = noise_log_likelihood(problem)
     if output.likelihood_ratio && ismissing(noise)
         throw(ArgumentError(
             "$(provenance.sampler) sampled a likelihood ratio, but the problem defines no noise log likelihood",
@@ -242,11 +263,24 @@ function _assemble_result(problem::BayesianProblem, output::SamplerOutput, prove
 
     # Stored log likelihoods are absolute, so a sampled ratio gets its reference back.
     offset = output.likelihood_ratio ? noise : 0.0
-    posterior = _result_samples(problem, output.draws, output.log_likelihood, nothing, offset)
+    table = _parameter_table(problem, output.draws)
+    posterior = Samples(
+        table.parameters;
+        log_likelihood = _absolute(output.log_likelihood, offset),
+        log_prior = _prior_column(problem, table, output.log_prior),
+        chain = output.chain,
+        iteration = output.iteration,
+    )
     weighted = if output.weighted_draws === nothing
         nothing
     else
-        _result_samples(problem, output.weighted_draws, output.weighted_log_likelihood, output.log_weight, offset)
+        weighted_table = _parameter_table(problem, output.weighted_draws)
+        Samples(
+            weighted_table.parameters;
+            log_likelihood = _absolute(output.weighted_log_likelihood, offset),
+            log_prior = _prior_column(problem, weighted_table, nothing),
+            log_weight = output.log_weight,
+        )
     end
 
     evidence = if output.likelihood_ratio
@@ -263,28 +297,65 @@ function _assemble_result(problem::BayesianProblem, output::SamplerOutput, prove
         )
     end
 
+    sampled, fixed, coordinates = _result_layout(problem, posterior)
     return SamplingResult(;
         posterior,
         weighted,
         evidence,
-        sampled_names = sampled_names(problem),
-        fixed_names = fixed_names(problem),
-        coordinate_names = coordinate_names(problem),
+        sampled_names = sampled,
+        fixed_names = fixed,
+        coordinate_names = coordinates,
         native = output.native,
         provenance,
     )
 end
 
-function _result_samples(problem::BayesianProblem, draws, likelihood_values, weight_values, offset)
-    samples = Samples(problem.prior, draws)
-    prior_values = [Float64(log_prior(problem.prior, samples[row])) for row in 1:length(samples)]
-    absolute_values = likelihood_values === nothing ? nothing : likelihood_values .+ offset
-    return Samples(
-        samples.parameters;
-        log_likelihood = absolute_values,
-        log_prior = prior_values,
-        log_weight = weight_values,
-    )
+_absolute(::Nothing, offset) = nothing
+_absolute(likelihood_values, offset) = likelihood_values .+ offset
+
+# A problem with a Bilby prior completes fixed parameters and evaluates the
+# prior itself. Any other model relies on what its backend returns.
+_parameter_table(problem::BayesianProblem, draws) = Samples(problem.prior, draws)
+_parameter_table(problem, draws) = _model_table(problem, draws)
+
+_model_table(problem, draws::NamedTuple) = Samples(draws)
+function _model_table(problem, draws::AbstractVector{<:NamedTuple})
+    isempty(draws) && throw(ArgumentError("the backend returned no draws"))
+    return Samples(_columns(keys(first(draws)), draws))
+end
+function _model_table(problem, draws)
+    throw(ArgumentError(
+        "draws for a $(typeof(problem)) must be a vector of parameter points or a NamedTuple of columns, " *
+        "found $(typeof(draws))",
+    ))
+end
+
+function _prior_column(problem::BayesianProblem, samples::Samples, ::Nothing)
+    return [Float64(log_prior(problem.prior, samples[row])) for row in 1:length(samples)]
+end
+_prior_column(problem, samples::Samples, supplied) = supplied
+
+function _result_layout(problem::BayesianProblem, samples::Samples)
+    return sampled_names(problem), fixed_names(problem), coordinate_names(problem)
+end
+function _result_layout(problem, samples::Samples)
+    labels = String[]
+    if length(samples) > 0
+        for (name, column) in pairs(samples.parameters)
+            _value_labels!(labels, name, first(column))
+        end
+    end
+    return parameter_names(samples), (), labels
+end
+
+# Coordinate labels of one value of a model without a Bilby prior.
+_value_labels!(labels, name, value::AbstractArray) = _push_labels!(labels, name, size(value))
+_value_labels!(labels, name, value) = _push_labels!(labels, name, ())
+function _value_labels!(labels, name, value::NamedTuple)
+    for (field, entry) in pairs(value)
+        _value_labels!(labels, string(name, ".", field), entry)
+    end
+    return labels
 end
 
 function _check_result(name, result::SamplingResult, requested)

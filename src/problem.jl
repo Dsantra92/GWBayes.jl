@@ -1,7 +1,7 @@
 # Named parameters, priors, likelihoods and the problem that combines them.
 
 "Result column names that a parameter cannot use."
-const RESERVED_NAMES = (:log_likelihood, :log_prior, :log_weight)
+const RESERVED_NAMES = (:log_likelihood, :log_prior, :log_weight, :chain, :iteration)
 
 # Priors
 
@@ -102,12 +102,17 @@ An element of an array-valued parameter is labelled like `offsets[2]`.
 function coordinate_names(prior::IndependentPrior)
     labels = String[]
     for (name, entry) in pairs(prior.entries)
-        if entry isa UnivariateDistribution
-            push!(labels, String(name))
-        elseif entry isa Distribution
-            for index in CartesianIndices(size(entry))
-                push!(labels, string(name, "[", join(Tuple(index), ","), "]"))
-            end
+        entry isa Distribution && _push_labels!(labels, name, size(entry))
+    end
+    return labels
+end
+
+function _push_labels!(labels, name, dims::Tuple)
+    if isempty(dims)
+        push!(labels, String(name))
+    else
+        for index in CartesianIndices(dims)
+            push!(labels, string(name, "[", join(Tuple(index), ","), "]"))
         end
     end
     return labels
