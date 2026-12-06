@@ -1,24 +1,8 @@
-using LinearAlgebra: Diagonal, I, Symmetric
-using Random: Xoshiro
-using Statistics: mean, std
 using Turing
 
 const FlexiChains = Turing.FlexiChains
 const DynamicPPL = Turing.DynamicPPL
 const LogDensityProblems = Turing.LogDensityProblems
-
-# Predeclared budgets. The statistical suite decides equivalence with the 95%
-# Monte Carlo interval of each posterior mean. Its draw count leaves the margin
-# at least seven Monte Carlo standard errors wide for the sampled noise level,
-# the heaviest-tailed coordinate here, so that a correct sampler rarely fails.
-# The smoke suite only checks that short chains land near the truth.
-const MCMC = if SUITE == "statistical"
-    (chains = 4, draws = 36_000, adapts = 1_000, mean_margin = 0.05, std_margin = 0.05,
-     interval = 1.96, rhat = 1.01, ess = 400.0)
-else
-    (chains = 2, draws = 1_000, adapts = 500, mean_margin = 0.25, std_margin = 0.25,
-     interval = 0.0, rhat = 1.05, ess = 100.0)
-end
 
 nuts(; target_acceptance = 0.8) = NUTS(MCMC.adapts, target_acceptance)
 
@@ -43,35 +27,6 @@ function check_coordinate(result, varname, draws, truth_mean, truth_std)
 end
 
 divergences(result) = sum(result.native[:numerical_error])
-
-function conjugate_posterior(design, y, sigma, prior_mean, prior_covariance)
-    precision = Symmetric(inv(prior_covariance) + design' * design / sigma^2)
-    covariance = inv(precision)
-    return covariance * (prior_covariance \ prior_mean + design' * y / sigma^2), covariance
-end
-
-# Posterior moments of the regression with a uniform prior on the noise level,
-# by quadrature over the noise level of the conjugate posterior at each level.
-function sampled_noise_truth(design, y, prior_mean, prior_covariance, lo, hi)
-    grid = range(lo, hi; length = 40_001)
-    log_weight = map(grid) do sigma
-        marginal = Symmetric(sigma^2 * I + design * prior_covariance * design')
-        logpdf(MvNormal(design * prior_mean, marginal), y)
-    end
-    weight = exp.(log_weight .- maximum(log_weight))
-    weight[begin] /= 2
-    weight[end] /= 2
-    weight ./= sum(weight)
-
-    first_moment = zeros(3)
-    second_moment = zeros(3)
-    for (sigma, w) in zip(grid, weight)
-        center, covariance = conjugate_posterior(design, y, sigma, prior_mean, prior_covariance)
-        first_moment .+= w .* [center[1], center[2], sigma]
-        second_moment .+= w .* [covariance[1, 1] + center[1]^2, covariance[2, 2] + center[2]^2, sigma^2]
-    end
-    return first_moment, sqrt.(second_moment .- first_moment .^ 2)
-end
 
 # A likelihood that calls C and therefore cannot be differentiated.
 struct ForeignGaussian
@@ -201,7 +156,8 @@ end
         # where the default target acceptance of 0.8 leaves divergent transitions.
         result = sample_nuts(sampled_noise; seed = 20261208, target_acceptance = 0.95)
         @test divergences(result) == 0
-        truth_mean, truth_std = sampled_noise_truth(design, y, prior_mean, Diagonal(prior_std .^ 2), lo, hi)
+        truth = sampled_noise_truth(design, y, prior_mean, Diagonal(prior_std .^ 2), lo, hi)
+        truth_mean, truth_std = truth.mean, truth.std
         posterior = result.posterior
         @test fixed_names(result) == ()
         @test all(sigma -> lo < sigma < hi, posterior.parameters.sigma)

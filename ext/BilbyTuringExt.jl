@@ -32,6 +32,13 @@ function Bilby.turing_model(problem::BayesianProblem{<:Any, <:IndependentPrior})
     )
 end
 
+function Bilby.turing_model(problem::BayesianProblem)
+    throw(ArgumentError(
+        "the Turing model of a problem needs an IndependentPrior, found a $(nameof(typeof(problem.prior))). " *
+        "Sample this prior with a nested sampler, or write the model with Turing and pass it to run_sampler",
+    ))
+end
+
 """
     Bilby.run_backend(rng, problem, sampler::Union{Turing.NUTS, Turing.MH}; draws, chains, settings...)
 

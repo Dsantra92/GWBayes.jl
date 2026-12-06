@@ -10,5 +10,6 @@ end
 
 include("python_reference.jl")
 include("problem.jl")
+include("priors.jl")
 include("results.jl")
 include("samplers.jl")

@@ -431,4 +431,48 @@ end
         @test_throws r"input must be :log_joint or :likelihood" SamplerCapabilities(input = :posterior)
         @test_throws r"evidence_error without evidence" SamplerCapabilities(evidence_error = true)
     end
+
+    @testset "priors without a unit-cube transform" begin
+        # A backend that takes the likelihood transforms the prior from the unit cube.
+        cube = PriorMonteCarlo(draws = 50)
+        box = (x = Uniform(0, 1), y = Uniform(0, 1))
+        masked = BayesianProblem(θ -> 0.0, ConstrainedPrior(box, θ -> θ.x < 0.5; acceptance = 0.5))
+        gap = try
+            run_sampler(masked; sampler = cube)
+        catch caught
+            caught
+        end
+        @test gap isa CapabilityError
+        @test gap.capability === :input
+        @test occursin(
+            "PriorMonteCarlo transforms the prior from the unit cube, but a constrained prior is a mask",
+            sprint(showerror, gap),
+        )
+        wide = BayesianProblem(θ -> 0.0, (m = MvTDist(3.0, zeros(2), [1.0 0.0; 0.0 1.0]), x = Normal()))
+        @test_throws r"the priors of \(:m,\) have no unit-cube transform" run_sampler(wide; sampler = cube)
+
+        # A backend that takes the log joint samples the same priors.
+        @test run_sampler(masked; sampler = PriorWalk(), seed = 1) isa SamplingResult
+        @test run_sampler(wide; sampler = PriorWalk(), seed = 1) isa SamplingResult
+        # A conditional prior has a transform.
+        conditional = BayesianProblem(θ -> 0.0, ConditionalPrior(x = Uniform(0, 1), y = θ -> Uniform(0, θ.x)))
+        result = run_sampler(conditional; sampler = cube, seed = 1)
+        @test all(row -> 0 <= result.weighted[row].y <= result.weighted[row].x <= 1, 1:length(result.weighted))
+    end
+
+    @testset "excluded starting points of a nested sampler" begin
+        @test Bilby._excluded_start_correction(0, 400) == (log_evidence = 0.0, log_evidence_err = 0.0)
+        correction = Bilby._excluded_start_correction(200, 400)
+        @test correction.log_evidence ≈ 0.5 + log(0.5)
+        @test correction.log_evidence_err ≈ 0.5 / sqrt(200)
+        # With the variance of the assumed shrinkage, the added error makes up
+        # the binomial variance of the log of the valid fraction.
+        for (excluded, live) in ((200, 400), (30, 500), (900, 1000))
+            valid = 1 - excluded / live
+            added = Bilby._excluded_start_correction(excluded, live).log_evidence_err
+            @test excluded / live^2 + added^2 ≈ (1 - valid) / (valid * live)
+        end
+        # The corrected volume is the valid fraction, whatever was assumed.
+        @test -30 / 500 + Bilby._excluded_start_correction(30, 500).log_evidence ≈ log(470 / 500)
+    end
 end

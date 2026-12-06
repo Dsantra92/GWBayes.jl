@@ -6,8 +6,9 @@
 What a sampler backend consumes and provides. Every flag defaults to `false`.
 
 - `input` is `:log_joint` for a backend that evaluates the log joint density,
-  or `:likelihood` for one that evaluates the likelihood and transports the
-  prior itself, as a nested sampler does.
+  or `:likelihood` for one that evaluates the likelihood and transforms the
+  prior from the unit cube with [`from_unit_cube`](@ref), as a nested sampler
+  does. Such a backend is rejected for a prior without that transform.
 - `requires_gradient`: the backend differentiates its input.
 - `evidence`: the backend estimates the evidence.
 - `evidence_error`: the backend estimates the uncertainty of the evidence.
@@ -141,6 +142,46 @@ of the problem. Available once Turing is loaded.
 function turing_model end
 
 """
+    Bilby.bat_prior(prior)
+    Bilby.bat_prior(problem::BayesianProblem)
+
+The prior of the sampled parameters as a BAT distribution, built with BAT's
+`distprod` and, for a [`ConditionalPrior`](@ref), `distbind`. Fixed parameters
+are left out. Available once BAT is loaded.
+
+BAT's `distbind` takes one conditional level, so every conditional prior may
+depend only on parameters with unconditional priors. The unconditional
+parameters come first in the BAT distribution, followed by the conditional
+ones. A [`ConstrainedPrior`](@ref) has no BAT form.
+"""
+function bat_prior end
+
+"""
+    Bilby.bat_posterior(problem::BayesianProblem)
+
+The BAT posterior measure of a problem, with the prior of
+[`Bilby.bat_prior`](@ref) and the log likelihood of the problem. Its points
+hold the sampled parameters, and the fixed parameters are added before the
+likelihood is evaluated. Any BAT algorithm can sample it. Available once BAT
+is loaded.
+"""
+function bat_posterior end
+
+# A nested sampler that shrinks the prior volume by `exp(-1 / live)` for every
+# point that leaves the live set overstates the volume left after `excluded`
+# starting points with a log likelihood of `-Inf`, which leave together. The
+# volume left is the valid fraction of the starting points. The correction to
+# the log evidence replaces one by the other. The reported error of such a
+# sampler already holds the variance `excluded / live^2` of the assumed
+# shrinkage, and the returned error adds what the binomial variance of the
+# valid fraction exceeds it by.
+function _excluded_start_correction(excluded::Integer, live::Integer)
+    excluded == 0 && return (log_evidence = 0.0, log_evidence_err = 0.0)
+    valid = (live - excluded) / live
+    return (log_evidence = excluded / live + log(valid), log_evidence_err = (1 - valid) / sqrt(valid * live))
+end
+
+"""
     run_sampler(problem; sampler, kwargs...) -> SamplingResult
     run_sampler(likelihood, prior; sampler, kwargs...) -> SamplingResult
 
@@ -161,7 +202,8 @@ loaded backend supports, such as a Turing model.
 All other keywords are passed to the backend as settings and recorded.
 
 A backend that needs gradients is rejected for a likelihood that is not
-differentiable or a prior with discrete parameters.
+differentiable or a prior with discrete parameters. A backend that transforms
+the prior from the unit cube is rejected for a prior without that transform.
 """
 function run_sampler(
         problem;
@@ -235,8 +277,16 @@ function _check_capabilities(name, available::SamplerCapabilities, requested, pr
     end
     isempty(discrete) || available.discrete ||
         throw(CapabilityError(name, :discrete, "does not accept the discrete parameters $discrete"))
+    if available.input === :likelihood
+        gap = _input_gap(problem)
+        gap === nothing ||
+            throw(CapabilityError(name, :input, "transforms the prior from the unit cube, but $gap"))
+    end
     return nothing
 end
+
+_input_gap(problem::BayesianProblem) = _cube_transform_gap(problem)
+_input_gap(problem) = nothing
 
 function _resolve_rng(rng, seed)
     if seed !== nothing

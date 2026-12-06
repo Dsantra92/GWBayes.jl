@@ -4,9 +4,12 @@ Bilby.jl is a Julia package for Bayesian inference, with gravitational-wave
 workflows designed for numerical comparison with Python Bilby.
 
 The core defines a Bayesian problem from a likelihood and named priors,
-evaluates its densities, and specifies the result that sampler backends
-return. Loading [Turing](https://turinglang.org) adds the first backend, with
-NUTS and Metropolis-Hastings sampling.
+evaluates its densities, transforms priors from the unit cube, and specifies
+the result that sampler backends return. A backend loads with its package:
+[Turing](https://turinglang.org) for NUTS and Metropolis-Hastings,
+[NestedSamplers](https://github.com/TuringLang/NestedSamplers.jl) for nested
+sampling with an evidence, and [BAT](https://github.com/bat/BAT.jl) for its
+priors, posterior measures and nested sampling.
 
 ```julia
 using Bilby, Distributions, LinearAlgebra
@@ -33,6 +36,51 @@ returns a `SamplingResult` with posterior draws as a
 [Tables.jl](https://tables.juliadata.org) table, optional weighted samples,
 evidence and provenance. A backend supports a sampler type by defining
 `Bilby.capabilities` and `Bilby.run_backend` for it.
+
+## Priors
+
+A named tuple of distributions and fixed values is an independent prior. A
+`ConditionalPrior` lets the prior of a parameter depend on the parameters
+declared before it, and stays normalized.
+
+```julia
+prior = ConditionalPrior(x = Beta(2, 1), y = θ -> Uniform(0, θ.x))  # uniform on 0 < y < x < 1
+
+from_unit_cube(prior, [0.25, 0.5])        # (x = 0.5, y = 0.25)
+to_unit_cube(prior, (x = 0.5, y = 0.25))  # [0.25, 0.5]
+cube_dimension(prior)                     # 2
+```
+
+`from_unit_cube` maps unit-cube coordinates to a parameter point in declared
+order, and `to_unit_cube` inverts it. Fixed parameters take no coordinate.
+The transform uses the quantile of a univariate continuous distribution, the
+Cholesky factor of an `MvNormal`, and stick breaking for a `Dirichlet`, which
+takes one coordinate fewer than it has weights and follows the order of
+Python Bilby. It also covers products of univariate distributions. Other
+multivariate distributions and discrete parameters have no transform.
+
+A `ConstrainedPrior` restricts a prior to the points where a function returns
+`true`.
+
+```julia
+box = (x = Uniform(0, 1), y = Uniform(0, 1))
+inside(θ) = θ.x < 0.5
+normalized = ConstrainedPrior(box, inside; acceptance = 0.5)
+mask = ConstrainedPrior(box, inside; acceptance = nothing)
+
+log_prior(normalized, (x = 0.25, y = 0.5))  # log(2)
+log_prior(mask, (x = 0.25, y = 0.5))        # 0.0
+```
+
+`acceptance` is the prior mass that satisfies the constraint, and it has no
+default. With it the density is normalized. With `acceptance = nothing` the
+density stays that of the unrestricted prior inside the constraint, so an
+evidence integrates over the unrestricted prior measure and comes out smaller
+by the acceptance. `estimate_acceptance(box, inside)` estimates the mass and
+its uncertainty from prior draws. A constrained prior has no unit-cube
+transform, and the nested samplers reject it. Write the constraint into the
+prior instead, with truncated distributions or a `ConditionalPrior` such as
+the one above.
 
 ## Sampling with Turing
 
@@ -64,9 +112,10 @@ chain holds them under that name and `result.native[@varname(θ.slope)]` reads
 one of them. Turing samples each parameter in unconstrained coordinates and
 includes the Jacobian of that transform.
 
-A Turing model of your own is sampled the same way. Write a prior that Bilby's
-independent priors cannot express, such as one parameter bounded by another,
-as a model and add a Bilby likelihood with `@addlogprob!`.
+Turing samples independent Bilby priors. A Turing model of your own is
+sampled the same way, so write a prior in which one parameter bounds another
+as a model and add a Bilby likelihood with `@addlogprob!`. The nested samplers
+below take such a prior as a `ConditionalPrior`.
 
 ```julia
 @model function regression(likelihood)
@@ -95,6 +144,82 @@ Bilby runs `NUTS` and `MH` only, and neither accepts a Bilby prior with
 discrete parameters. An `LKJ` prior can fail under NUTS in the pinned
 packages, with or without Bilby, when a trajectory reaches a singular matrix.
 
+## Nested sampling
+
+Bilby samples with NestedSamplers 0.9 once both packages are loaded.
+
+```julia
+using Bilby, Distributions, LinearAlgebra, NestedSamplers
+
+sampler = Nested(cube_dimension(problem), 1_000)  # two sampled parameters, 1000 live points
+result = run_sampler(problem; sampler, seed = 1, dlogz = 0.1)
+
+result.evidence.log_evidence      # -5.484, where the exact value is -5.452
+result.evidence.log_evidence_err  # 0.056
+result.weighted                   # 7537 steps of the run with their log_weight
+result.posterior                  # 2657 equally weighted draws
+result.posterior.iteration        # the weighted row of each draw
+```
+
+Build the sampler for `cube_dimension(problem)`, which leaves out fixed
+parameters. Settings such as `dlogz`, `maxiter` and `maxcall` go to
+NestedSamplers, whose default `dlogz` is 0.5. Progress output is off unless
+`progress = true`. The weighted table holds the points that left the live set,
+in order, followed by the final live points, and its weights sum to one. The
+posterior is a rejection sample of those rows, with `chain` set to 1.
+`result.native` holds the unit-cube coordinates, and the log likelihoods,
+weights, evidence and evidence error as NestedSamplers reported them.
+
+A likelihood may return `-Inf` to exclude a region. NestedSamplers counts the
+starting points excluded this way as ordinary shrinkage, which raised the log
+evidence by 0.19 in a test that excludes half of the prior. Bilby replaces
+that shrinkage by the valid fraction of the starting points and adds the
+uncertainty of that fraction to the evidence error. `result.native.excluded`
+counts those points.
+
+NestedSamplers 0.9 refits its bounding ellipsoids only when a call counter
+lands exactly on the refit interval, and the counter often steps over it. The
+stale bounds cost likelihood calls and can end a run with the error "Couldn't
+generate a proper point". In a regression with a sampled noise level and 1,000
+live points, the default took about 400,000 likelihood calls per run and
+failed for 1 of 20 seeds. `Nested(3, 1_000; update_interval = 0.1)` took about
+22,000 calls without a failure, and its mean evidence error over those seeds
+was -0.003 ± 0.031. With 500 live points and the default interval, the mean
+evidence error of that problem was -0.07 ± 0.04.
+
+## BAT
+
+Loading BAT 5.2 converts Bilby problems to BAT.
+
+```julia
+using BAT, Bilby, Distributions, LinearAlgebra, NestedSamplers
+
+Bilby.bat_prior(problem)                  # distprod(slope = Normal(0.25, 1.25), intercept = Normal(0.5, 0.75))
+posterior = Bilby.bat_posterior(problem)  # a BAT posterior measure
+
+algorithm = EllipsoidalNestedSampling(num_live_points = 1_000, dlogz = 0.1)
+result = run_sampler(problem; sampler = algorithm, seed = 1)
+result.evidence.log_evidence  # -5.485 ± 0.056
+result.native                 # the evaluated measure that BAT returned
+```
+
+`Bilby.bat_prior` builds the prior of the sampled parameters with `distprod`,
+and a `ConditionalPrior` with `distbind`. Fixed parameters stay out of it, and
+`Bilby.bat_posterior` adds them back before the likelihood runs. BAT's
+`distbind` takes one conditional level, so every conditional prior may depend
+only on parameters with unconditional priors, which then come first in the
+BAT prior. NestedSamplers samples deeper chains with Bilby's own transform.
+BAT's transform from the unit cube gives the same points as Bilby's for the
+tested priors, except that it breaks the Dirichlet stick from the other end,
+which mirrors those coordinates.
+
+`run_sampler` runs BAT's `EllipsoidalNestedSampling`, which BAT marks as
+experimental and which needs NestedSamplers loaded. All settings belong to the
+algorithm. The result has the same layout as a NestedSamplers result and the
+same correction for `-Inf` starting points. BAT prints its progress and
+evaluates every sample a second time. Sample with any other BAT algorithm
+through BAT itself, as `bat_sample(Bilby.bat_posterior(problem), algorithm)`.
+
 The core supports Julia 1.x starting at 1.10. Run these commands from the
 repository root to load the package and run its tests.
 
@@ -116,9 +241,10 @@ of the package and clean depots. The Julia 1.10.0 tests also passed with
 | macOS arm64 | 1.10.0, 1.13.3 |
 | Linux x86_64 (emulated containers) | 1.10.14, 1.13.3 |
 
-The problem and result contracts and the Turing extension were added after
-those checks. They have so far run on macOS arm64 with Julia 1.13.3 only, the
-extension with Turing 0.49.0 from the generic integration environment.
+The problem and result contracts, the structured priors and the sampler
+extensions were added after those checks. They have so far run on macOS arm64
+with Julia 1.13.3 only, the extensions with Turing 0.49.0, NestedSamplers
+0.9.0 and BAT 5.2.2 from the generic integration environment.
 
 The core tests verify checked-in fixtures from two Python Bilby revisions
 using Julia alone, and compare the Bilby.jl densities with them. See the

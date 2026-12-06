@@ -97,6 +97,22 @@ function normalize_log_weights(log_weights::AbstractVector{<:Real})
 end
 
 """
+    Bilby.rejection_resample(rng, log_weights) -> Vector{Int}
+
+Rows of weighted samples that form equally weighted draws. Each row is kept
+with a probability proportional to its weight, and the heaviest row is always
+kept. The rows stay in their order and none repeats, so the draws are as
+independent as the weighted samples. The log weights need not be normalized.
+"""
+function rejection_resample(rng::AbstractRNG, log_weights::AbstractVector{<:Real})
+    isempty(log_weights) && throw(ArgumentError("there are no weights to resample"))
+    any(isnan, log_weights) && throw(ArgumentError("log weights must not be NaN"))
+    heaviest = maximum(log_weights)
+    isfinite(heaviest) || throw(ArgumentError("the weights must have a finite, nonzero maximum"))
+    return [row for row in eachindex(log_weights) if rand(rng) < exp(log_weights[row] - heaviest)]
+end
+
+"""
     Samples(parameters::NamedTuple; log_likelihood, log_prior, log_weight, chain, iteration)
     Samples(prior, draws; kwargs...)
 

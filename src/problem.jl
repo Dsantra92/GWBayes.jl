@@ -403,8 +403,9 @@ A likelihood and a prior over named physical parameters.
 
 `likelihood` is any callable that maps a `NamedTuple` of parameters to a real
 log likelihood, an [`ObservationLikelihood`](@ref), or a type with a
-[`log_likelihood`](@ref) method. `prior` is an [`IndependentPrior`](@ref) or a
-`NamedTuple` that builds one.
+[`log_likelihood`](@ref) method. `prior` is an [`IndependentPrior`](@ref), a
+`NamedTuple` that builds one, a [`ConditionalPrior`](@ref) or a
+[`ConstrainedPrior`](@ref).
 
 `noise_log_likelihood` sets the constant reference for likelihood ratios and
 Bayes factors. By default it comes from [`noise_log_likelihood`](@ref) of the
