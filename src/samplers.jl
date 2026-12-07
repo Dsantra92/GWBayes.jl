@@ -103,6 +103,8 @@ the physical parameters.
   [`log_likelihood_ratio`](@ref) instead of the log likelihood. The returned
   log likelihoods and evidence are then relative to the noise reference.
 - `likelihood_evaluations` counts likelihood calls, or is `missing`.
+- `earlier_sampling_time` is the time in seconds that the run took before the
+  checkpoint from which this call resumed it.
 - `native` is the backend's own chain or state object.
 """
 Base.@kwdef struct SamplerOutput
@@ -118,6 +120,7 @@ Base.@kwdef struct SamplerOutput
     log_evidence_err = missing
     likelihood_ratio::Bool = false
     likelihood_evaluations = missing
+    earlier_sampling_time::Float64 = 0.0
     native = nothing
 end
 
@@ -127,6 +130,12 @@ end
 Run a sampler backend on a problem. A backend defines a method for its sampler
 type and draws all randomness from `rng`. [`run_sampler`](@ref) calls it after
 the capability checks and assembles the result.
+
+A backend with the `state_export` capability also takes the keyword
+`checkpoint`, a [`Bilby.CheckpointPlan`](@ref). It writes a
+[`Bilby.Checkpoint`](@ref) with [`Bilby.save_checkpoint`](@ref) as the plan
+asks, and continues from the file of the plan after
+[`Bilby.check_checkpoint`](@ref) accepts it.
 """
 function run_backend(rng, problem, sampler; settings...)
     throw(ArgumentError("$(_type_name(sampler)) cannot sample a $(typeof(problem))"))
@@ -196,6 +205,12 @@ loaded backend supports, such as a Turing model.
   provide, such as `(:evidence, :evidence_error)`. The run fails with a
   [`CapabilityError`](@ref) before sampling when the backend lacks one.
 - `label` and `metadata` are stored in the provenance of the result.
+- `checkpoint` is the path of a checkpoint file, or a
+  [`Bilby.CheckpointPlan`](@ref). The backend writes its state to the file
+  while it runs, and a repeated call with the same problem, sampler and seed
+  continues an interrupted run from it. The backend must have the
+  `state_export` capability. The checkpoint is not part of the settings that
+  the result records.
 - `noise_log_likelihood` is passed to [`BayesianProblem`](@ref) by the second
   form.
 
@@ -213,6 +228,7 @@ function run_sampler(
         require = (),
         label::AbstractString = "",
         metadata::NamedTuple = (;),
+        checkpoint = nothing,
         settings...,
     )
     name = _type_name(sampler)
@@ -221,14 +237,23 @@ function run_sampler(
         throw(ArgumentError("capabilities of $name must be a SamplerCapabilities, found $(typeof(available))"))
     requested = _requested_capabilities(require)
     _check_capabilities(name, available, requested, problem)
+    plan = _checkpoint_plan(checkpoint)
+    if plan !== nothing
+        available.state_export || throw(CapabilityError(
+            name, :state_export, "cannot write a checkpoint, because it does not export its state",
+        ))
+        _require_storage(_storage_format(plan.path, "checkpoint"), plan.path)
+        _check_target(plan.path, true)
+    end
 
     generator, recorded_seed = _resolve_rng(rng, seed)
     initial_rng = _copy_rng(generator)
     started = time()
-    output = run_backend(generator, problem, sampler; settings...)
-    sampling_time = time() - started
+    output = plan === nothing ? run_backend(generator, problem, sampler; settings...) :
+        run_backend(generator, problem, sampler; checkpoint = plan, settings...)
     output isa SamplerOutput ||
         throw(ArgumentError("$name must return a Bilby.SamplerOutput, found $(typeof(output))"))
+    sampling_time = time() - started + output.earlier_sampling_time
 
     provenance = Provenance(;
         sampler = name,

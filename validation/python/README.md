@@ -23,6 +23,13 @@ Both `stable` and `main` export 8 deterministic synthetic cases:
 7. `gaussian_mixture`: separated 2-mode 2D Gaussian mixture likelihood over `Uniform(-6, 6)^2` with exact `erf`-based log evidence.
 8. `synthetic_gw_psd`: synthetic H1/L1 time-domain strain with Tukey window, analytic toy frequency-domain waveform (no LAL dependency), explicit real/imag complex arrays, antenna factors, site delays, SNR, and log-likelihoods.
 
+`stable` and `main` also export one result of a sampler run with the files
+that Python Bilby wrote for it:
+
+9. `dynesty_regression_result`: a seeded dynesty run (40 live points, `rwalk`) of the regression with a fixed noise level, a noise likelihood, a converted `sum` column, injection parameters and `meta_data`. The result is saved with Python Bilby as `dynesty_regression_result.json` and `dynesty_regression_result.hdf5`. The TOML fixture lists both files with their SHA-256 checksums in its `files` table and holds the values that Python Bilby reported, for a reader to check against.
+
+Three fields of that result depend on the machine or the clock and are set to fixed values before saving, as `normalized_fields` records: `outdir` is `"outdir"`, `sampling_time` is 1.5 and `sampler_kwargs.print_func` is `None`. With them fixed, two exports on the same machine wrote identical files. The files hold the versions of the installed packages, so their checksums belong to the locked environment.
+
 `stable_legacy_psd` exports `synthetic_gw_psd` under `BILBY_INCORRECT_PSD_NORMALIZATION=TRUE` to verify the opt-in `window_factor` scaling on PSD, SNR, and log-likelihoods.
 
 ## Regenerate
@@ -48,7 +55,8 @@ BILBY_INCORRECT_PSD_NORMALIZATION=TRUE \
 
 The exporter checks the installed Bilby source revision before writing.
 Each profile directory contains a versioned `manifest.toml` (schema version 2)
-with provenance and per-fixture SHA-256 checksums. Floating-point values are
+with provenance and per-fixture SHA-256 checksums. `--verify` also checks the
+checksums of the files that a fixture lists. Floating-point values are
 formatted to 12 significant digits with LF line endings for reproducible hashes
 across generic O(1) and GW O(1e-46) scales. With the locked environments
 already installed, `--verify` checks the cache offline without regenerating it:
@@ -70,7 +78,10 @@ rtk uv run --project validation/python/stable --frozen --offline \
 
 Run the core suite from the repository root. The fixture checks read all
 committed files and independently compute every reference quantity using Julia
-standard libraries only:
+standard libraries only. They read the JSON result files with Bilby.jl and
+compare them with the values in their fixtures. The integration tests of the
+[generic environment](../../test/environments/README.md) do the same for the
+HDF5 result files:
 
 ```sh
 rtk julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'

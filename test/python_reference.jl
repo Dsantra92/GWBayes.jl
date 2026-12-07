@@ -13,20 +13,23 @@ const CORE_REFERENCE_CASES = (
     "gaussian_mixture",
     "synthetic_gw_psd",
 )
+# A result that Python Bilby saved as JSON and HDF5, with values to check a reader against.
+const RESULT_REFERENCE_CASE = "dynesty_regression_result"
+const RESULT_REFERENCE_CASES = (CORE_REFERENCE_CASES..., RESULT_REFERENCE_CASE)
 const PYTHON_REFERENCE_PROFILES = (
     stable = (
         lock_dir = "stable",
         commit = "4d9b8b874cb944712305da7cbf62c0b844483fa3",
         version = "2.8.3",
         legacy_psd_normalization = false,
-        cases = CORE_REFERENCE_CASES,
+        cases = RESULT_REFERENCE_CASES,
     ),
     main = (
         lock_dir = "main",
         commit = "8ee582ac16e4d77edbb9cf1955c3870fb6a8623c",
         version = "3.1.0.dev12+g8ee582ac1",
         legacy_psd_normalization = false,
-        cases = CORE_REFERENCE_CASES,
+        cases = RESULT_REFERENCE_CASES,
     ),
     stable_legacy_psd = (
         lock_dir = "stable",
@@ -98,10 +101,31 @@ function read_python_reference_profile(directory, profile)
         require_reference_value(fixture, "schema_version", REFERENCE_SCHEMA_VERSION)
         require_reference_value(fixture, "case", case)
         require_reference_value(fixture, "profile", profile)
+        check_reference_attachments(directory, fixture, expected_file)
         loaded[case] = fixture
     end
     return loaded
 end
+
+# The files that accompany a fixture are listed with their checksums in its `files` table.
+function check_reference_attachments(directory, fixture, fixture_file)
+    for (kind, attachment) in get(fixture, "files", Dict{String, Any}())
+        file = attachment isa AbstractDict ? get(attachment, "file", nothing) : nothing
+        digest = attachment isa AbstractDict ? get(attachment, "sha256", nothing) : nothing
+        if !(file isa String && basename(file) == file && digest isa String && occursin(r"\A[0-9a-f]{64}\z", digest))
+            throw(ArgumentError("expected a file name and a lowercase SHA-256 digest for the $kind file of $fixture_file"))
+        end
+        path = joinpath(directory, file)
+        isfile(path) || throw(ArgumentError("missing required $kind file $path of $fixture_file"))
+        actual_digest = bytes2hex(sha256(read(path)))
+        if actual_digest != digest
+            throw(ArgumentError("SHA-256 mismatch for $path: expected $digest, found $actual_digest"))
+        end
+    end
+    return nothing
+end
+
+reference_attachment(directory, fixture, kind) = joinpath(directory, fixture["files"][kind]["file"])
 
 function reference_number(value, name; allow_inf = false)
     if !(value isa Real && !(value isa Bool) && !isnan(value))
@@ -509,6 +533,108 @@ function check_synthetic_gw_psd(fixture, expected_legacy::Bool)
     @test isapprox(ref_log_l[3], ref_noise_ll; atol = 1e-8, rtol = 1e-10)
 end
 
+# Compare a result that Bilby.jl read from a Python Bilby result file with the
+# values that Python Bilby reported for it. The fixture holds 12 significant digits.
+function check_python_result(result, fixture)
+    agrees(actual, expected) = isapprox(actual, expected; rtol = 1.0e-10, atol = 1.0e-12)
+    sampled = Tuple(Symbol.(fixture["search_parameter_keys"]))
+    fixed = Tuple(Symbol.(fixture["fixed_parameter_keys"]))
+    columns = fixture["posterior_columns"]
+    derived = Tuple(sort!(Symbol.(setdiff(columns, String.(sampled), String.(fixed), ["log_likelihood", "log_prior"]))))
+    noise = fixture["log_noise_evidence"]
+    @test fixture["use_ratio"] === true
+
+    @test Bilby.sampled_names(result) == sampled
+    @test Bilby.fixed_names(result) == fixed
+    @test derived_names(result) == derived == (:sum,)
+    @test parameter_names(result) == (sampled..., fixed..., derived...)
+    @test Bilby.coordinate_names(result) == fixture["search_parameter_keys"]
+
+    posterior = result.posterior
+    @test length(posterior) == fixture["posterior_rows"]
+    @test posterior.log_weight === nothing && posterior.chain === nothing && posterior.iteration === nothing
+    for name in parameter_names(result)
+        column = posterior.parameters[name]
+        @test column isa Vector{Float64}
+        @test agrees(sum(column) / length(column), fixture["posterior_mean"][String(name)])
+        @test agrees(first(column), fixture["posterior_first"][String(name)])
+        @test agrees(last(column), fixture["posterior_last"][String(name)])
+    end
+    @test posterior.parameters.sum == posterior.parameters.slope .+ posterior.parameters.intercept
+    # Python Bilby stored log likelihood ratios. The result holds absolute log likelihoods.
+    @test agrees(sum(posterior.log_likelihood) / length(posterior), fixture["posterior_mean"]["log_likelihood"] + noise)
+    @test agrees(first(posterior.log_likelihood), fixture["posterior_first"]["log_likelihood"] + noise)
+    @test agrees(last(posterior.log_likelihood), fixture["posterior_last"]["log_likelihood"] + noise)
+    @test agrees(sum(posterior.log_prior) / length(posterior), fixture["posterior_mean"]["log_prior"])
+    # The stored values are those of the model that the fixture describes.
+    x, y, sigma = Float64.(fixture["x"]), Float64.(fixture["y"]), fixture["injection_parameters"]["sigma"]
+    for row in (1, length(posterior))
+        point = posterior[row]
+        expected = sum(@. -0.5 * ((y - point.slope * x - point.intercept) / sigma)^2 - log(sigma * sqrt(2π)))
+        @test isapprox(posterior.log_likelihood[row], expected; rtol = 1.0e-12)
+        prior = sum(zip((point.slope, point.intercept), fixture["prior_mean"], fixture["prior_std"])) do (value, mean, std)
+            -0.5 * ((value - mean) / std)^2 - log(std * sqrt(2π))
+        end
+        @test isapprox(posterior.log_prior[row], prior; rtol = 1.0e-12)
+    end
+
+    weighted = result.weighted
+    @test parameter_names(weighted) == (sampled..., fixed...)
+    @test length(weighted) == fixture["nested_rows"]
+    @test agrees(sum(exp, weighted.log_weight), fixture["nested_weight_sum"])
+    @test all(==(sigma), weighted.parameters.sigma)
+    weights = exp.(weighted.log_weight)
+    for (index, name) in enumerate(sampled)
+        column = weighted.parameters[name]
+        @test agrees(sum(weights .* column), fixture["nested_weighted_mean"][index])
+        @test agrees(first(column), fixture["nested_first"][String(name)])
+        @test agrees(last(column), fixture["nested_last"][String(name)])
+    end
+    @test agrees(first(weights), fixture["nested_first"]["weights"])
+    @test agrees(last(weights), fixture["nested_last"]["weights"])
+    @test agrees(first(weighted.log_likelihood), fixture["nested_first"]["log_likelihood"] + noise)
+    @test agrees(last(weighted.log_likelihood), fixture["nested_last"]["log_likelihood"] + noise)
+
+    evidence = result.evidence
+    @test agrees(evidence.log_evidence, fixture["log_evidence"])
+    @test agrees(evidence.log_evidence_err, fixture["log_evidence_err"])
+    @test agrees(evidence.log_noise_evidence, noise)
+    @test agrees(evidence.log_bayes_factor, fixture["log_bayes_factor"])
+
+    provenance = result.provenance
+    @test provenance.sampler == fixture["sampler"]
+    @test provenance.label == fixture["label"]
+    @test provenance.likelihood_ratio === true
+    @test provenance.likelihood_evaluations === fixture["num_likelihood_evaluations"]
+    @test provenance.sampling_time === fixture["sampling_time"]
+    @test ismissing(provenance.seed) && ismissing(provenance.rng_type) && provenance.initial_rng === nothing
+    @test provenance.julia_version == VERSION
+    settings = provenance.settings
+    @test issorted(collect(String.(keys(settings))))
+    @test settings.nlive === fixture["sampler_nlive"]
+    @test settings.sample == fixture["sampler_sample"]
+    @test settings.dlogz === fixture["sampler_dlogz"]
+    @test settings.print_func === nothing
+
+    metadata = provenance.metadata
+    @test metadata.source == "Python Bilby"
+    @test metadata.version == fixture["version"]
+    @test metadata.outdir == fixture["outdir"]
+    @test metadata.parameter_labels == fixture["parameter_labels"]
+    @test agrees(metadata.information_gain, fixture["information_gain"])
+    @test metadata.injection_parameters == fixture["injection_parameters"]
+    @test metadata.priors["slope"]["__name__"] == "Gaussian"
+    @test metadata.priors["slope"]["kwargs"]["mu"] === fixture["prior_mean"][1]
+    @test metadata.priors["intercept"]["kwargs"]["sigma"] === fixture["prior_std"][2]
+    @test metadata.priors["sigma"]["kwargs"]["peak"] === sigma
+    @test metadata.meta_data["note"] == fixture["meta_data_note"]
+    @test metadata.meta_data["shape"] == [5]
+    @test metadata.meta_data["nested"] == Dict{String, Any}("flag" => true, "none" => nothing)
+    @test metadata.meta_data["nested"]["flag"] === true
+    @test metadata.meta_data["likelihood"] === nothing
+    return nothing
+end
+
 @testset "Python Bilby reference fixtures" begin
     loaded_profiles = Dict{String, Dict{String, Dict{String, Any}}}()
     for profile in ("stable", "main", "stable_legacy_psd")
@@ -557,6 +683,14 @@ end
                     check_synthetic_gw_psd(fixtures["synthetic_gw_psd"], is_legacy)
                 end
             end
+            if haskey(fixtures, RESULT_REFERENCE_CASE)
+                @testset "$RESULT_REFERENCE_CASE" begin
+                    fixture = fixtures[RESULT_REFERENCE_CASE]
+                    @test fixture["version"] == "bilby=$(PYTHON_REFERENCE_PROFILES[Symbol(profile)].version)"
+                    @test sort!(collect(keys(fixture["files"]))) == ["hdf5", "json"]
+                    @test fixture["normalized_fields"] == ["outdir", "sampling_time", "sampler_kwargs.print_func"]
+                end
+            end
         end
     end
 
@@ -600,6 +734,18 @@ end
             for case in CORE_REFERENCE_CASES
                 cp(joinpath(stable_directory, "$case.toml"), joinpath(directory, "$case.toml"); force = true)
             end
+            # A fixture with files needs each of them, unchanged.
+            cp(joinpath(stable_directory, "$RESULT_REFERENCE_CASE.toml"), joinpath(directory, "$RESULT_REFERENCE_CASE.toml"))
+            @test_throws r"missing required (json|hdf5) file" read_python_reference_profile(directory, "stable")
+            for extension in ("json", "hdf5")
+                file = "$RESULT_REFERENCE_CASE.$extension"
+                cp(joinpath(stable_directory, file), joinpath(directory, file))
+            end
+            @test length(read_python_reference_profile(directory, "stable")) == length(RESULT_REFERENCE_CASES)
+            write(joinpath(directory, "$RESULT_REFERENCE_CASE.json"), "{}")
+            @test_throws r"SHA-256 mismatch for .*dynesty_regression_result\.json" read_python_reference_profile(directory, "stable")
+            cp(joinpath(stable_directory, "$RESULT_REFERENCE_CASE.json"),
+               joinpath(directory, "$RESULT_REFERENCE_CASE.json"); force = true)
             # Corrupt one fixture file
             write(joinpath(directory, "gaussian_regression.toml"), "")
             @test_throws r"SHA-256 mismatch" read_python_reference_profile(directory, "stable")

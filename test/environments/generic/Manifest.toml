@@ -420,14 +420,15 @@ version = "0.16.5"
     ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
 
 [[deps.Bilby]]
-deps = ["Distributions", "LinearAlgebra", "LogExpFunctions", "Random", "Tables"]
+deps = ["Distributions", "LinearAlgebra", "LogExpFunctions", "Random", "SHA", "Tables"]
 path = "../../.."
 uuid = "a856380d-28d0-4c9e-967b-3eae64fe5535"
 version = "0.1.0"
-weakdeps = ["BAT", "NestedSamplers", "Turing"]
+weakdeps = ["BAT", "HDF5", "NestedSamplers", "Turing"]
 
     [deps.Bilby.extensions]
     BilbyBATExt = "BAT"
+    BilbyHDF5Ext = "HDF5"
     BilbyNestedSamplersExt = "NestedSamplers"
     BilbyTuringExt = "Turing"
 

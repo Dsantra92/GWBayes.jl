@@ -39,7 +39,7 @@ struct Evidence
 
         known = count(!ismissing, (signal, noise, ratio))
         if known == 3
-            isapprox(signal, ratio + noise; atol = 1e-8, rtol = 1e-10) ||
+            _evidence_agrees(signal, noise, ratio) ||
                 throw(ArgumentError(
                     "inconsistent evidence: log_evidence = $signal, but " *
                     "log_bayes_factor + log_noise_evidence = $(ratio + noise)",
@@ -57,6 +57,13 @@ struct Evidence
         end
         return new(signal, err, noise, ratio)
     end
+end
+
+# Whether three evidence values satisfy signal = ratio + noise. With infinite
+# values, one of them must follow exactly from the other two.
+function _evidence_agrees(signal, noise, ratio)
+    all(isfinite, (signal, noise, ratio)) && return isapprox(signal, ratio + noise; atol = 1e-8, rtol = 1e-10)
+    return signal - noise == ratio || ratio + noise == signal || signal - ratio == noise
 end
 
 _evidence_value(::Missing, name) = missing
@@ -150,6 +157,7 @@ struct Samples{names, C <: Tuple}
             log_weight = nothing,
             chain = nothing,
             iteration = nothing,
+            _renormalize::Bool = true,
         ) where {names}
         isempty(names) && throw(ArgumentError("samples need at least one parameter column"))
         for name in names
@@ -166,7 +174,8 @@ struct Samples{names, C <: Tuple}
         likelihood_column = _auxiliary_column(log_likelihood, rows, "log_likelihood")
         prior_column = _auxiliary_column(log_prior, rows, "log_prior")
         weight_column = _auxiliary_column(log_weight, rows, "log_weight")
-        if weight_column !== nothing
+        # Weights read back from a file are already normalized and are kept exactly.
+        if weight_column !== nothing && _renormalize
             weight_column = normalize_log_weights(weight_column).log_weight
         end
         (chain === nothing) == (iteration === nothing) ||
@@ -296,6 +305,9 @@ The outcome of a sampler run, as returned by [`run_sampler`](@ref).
 - `evidence` is an [`Evidence`](@ref) whose unavailable fields are `missing`.
 - `sampled_names`, `fixed_names` and `coordinate_names` record the sampled and
   fixed parameters and the sample order.
+- `derived_names` records the columns computed from the others after sampling,
+  as [`add_derived`](@ref) adds them. The weighted samples may leave derived
+  columns out.
 - `native` is the backend's own chain or state object, kept in memory.
 - `provenance` is a [`Bilby.Provenance`](@ref).
 """
@@ -305,6 +317,7 @@ struct SamplingResult{P <: Samples, W <: Union{Nothing, Samples}, N}
     evidence::Evidence
     sampled_names::Tuple{Vararg{Symbol}}
     fixed_names::Tuple{Vararg{Symbol}}
+    derived_names::Tuple{Vararg{Symbol}}
     coordinate_names::Vector{String}
     native::N
     provenance::Provenance
@@ -315,27 +328,36 @@ struct SamplingResult{P <: Samples, W <: Union{Nothing, Samples}, N}
             evidence::Evidence = Evidence(),
             sampled_names,
             fixed_names = (),
+            derived_names = (),
             coordinate_names = String.(collect(sampled_names)),
             native = nothing,
             provenance::Provenance,
         )
         sampled = Tuple(Symbol.(collect(sampled_names)))
         fixed = Tuple(Symbol.(collect(fixed_names)))
+        derived = Tuple(Symbol.(collect(derived_names)))
         names = parameter_names(posterior)
-        isempty(intersect(sampled, fixed)) && issetequal(union(sampled, fixed), names) ||
+        length(sampled) + length(fixed) + length(derived) == length(names) &&
+            issetequal(union(sampled, fixed, derived), names) ||
             throw(ArgumentError(
-                "sampled names $sampled and fixed names $fixed must partition the parameter columns $names",
+                "sampled names $sampled, fixed names $fixed and derived names $derived " *
+                "must partition the parameter columns $names",
             ))
         posterior.log_weight === nothing ||
             throw(ArgumentError("posterior draws are equally weighted and cannot carry log_weight"))
         if weighted !== nothing
-            parameter_names(weighted) == names ||
-                throw(ArgumentError("weighted samples must have the parameter columns $names"))
+            present = parameter_names(weighted)
+            present == filter(in(present), names) && all(name -> name in present || name in derived, names) ||
+                throw(ArgumentError(
+                    "weighted samples must have the parameter columns $names in this order, " *
+                    "and may leave out derived ones only, found $present",
+                ))
             weighted.log_weight === nothing &&
                 throw(ArgumentError("weighted samples need a log_weight column"))
         end
         return new{typeof(posterior), typeof(weighted), typeof(native)}(
-            posterior, weighted, evidence, sampled, fixed, collect(String, coordinate_names), native, provenance,
+            posterior, weighted, evidence, sampled, fixed, derived, collect(String, coordinate_names), native,
+            provenance,
         )
     end
 end
@@ -343,6 +365,57 @@ end
 parameter_names(result::SamplingResult) = parameter_names(result.posterior)
 sampled_names(result::SamplingResult) = result.sampled_names
 fixed_names(result::SamplingResult) = result.fixed_names
+
+"""
+    derived_names(result::SamplingResult)
+
+The columns that were computed from the other parameters after sampling.
+"""
+derived_names(result::SamplingResult) = result.derived_names
+
+"""
+    add_derived(result::SamplingResult; name = f, ...) -> SamplingResult
+
+Add columns computed from the parameters of each row. Every function receives
+the parameter point of a row as a `NamedTuple` and returns a number or an
+array. The functions run in the given order, and a later one sees the columns
+that earlier ones added. The columns are added to the posterior draws and to
+the weighted samples that hold every column they need.
+
+```julia
+result = add_derived(result; total = θ -> θ.slope + θ.intercept)
+result.posterior.parameters.total
+```
+"""
+function add_derived(result::SamplingResult; functions...)
+    isempty(functions) && throw(ArgumentError("give the derived columns as keywords, name = θ -> value"))
+    posterior = result.posterior
+    weighted = result.weighted
+    for (name, f) in pairs(functions)
+        name in parameter_names(posterior) &&
+            throw(ArgumentError("the result already has a column $name"))
+        posterior = _with_column(posterior, name, f)
+        # Weighted samples that lack an earlier derived column cannot take a later one either.
+        if weighted !== nothing && parameter_names(weighted) == parameter_names(posterior)[1:(end - 1)]
+            weighted = _with_column(weighted, name, f)
+        end
+    end
+    return SamplingResult(;
+        posterior, weighted, result.evidence, result.sampled_names, result.fixed_names,
+        derived_names = (result.derived_names..., keys(functions)...),
+        result.coordinate_names, result.native, result.provenance,
+    )
+end
+
+function _with_column(samples::Samples, name::Symbol, f)
+    column = [f(samples[row]) for row in 1:length(samples)]
+    return Samples(
+        merge(samples.parameters, NamedTuple{(name,)}((column,)));
+        samples.log_likelihood, samples.log_prior, samples.log_weight, samples.chain, samples.iteration,
+        _renormalize = false,
+    )
+end
+
 coordinate_names(result::SamplingResult) = result.coordinate_names
 
 function Base.show(io::IO, result::SamplingResult)
@@ -356,6 +429,11 @@ function Base.show(io::IO, ::MIME"text/plain", result::SamplingResult)
     if !isempty(result.fixed_names)
         print(io, " (fixed: ")
         join(io, result.fixed_names, ", ")
+        print(io, ")")
+    end
+    if !isempty(result.derived_names)
+        print(io, " (derived: ")
+        join(io, result.derived_names, ", ")
         print(io, ")")
     end
     print(io, "\n  weighted: ")

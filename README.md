@@ -9,7 +9,9 @@ the result that sampler backends return. A backend loads with its package:
 [Turing](https://turinglang.org) for NUTS and Metropolis-Hastings,
 [NestedSamplers](https://github.com/TuringLang/NestedSamplers.jl) for nested
 sampling with an evidence, and [BAT](https://github.com/bat/BAT.jl) for its
-priors, posterior measures and nested sampling.
+priors, posterior measures and nested sampling. Results are saved to HDF5
+files, result files of Python Bilby are read, and a nested sampling run can
+continue from a checkpoint.
 
 ```julia
 using Bilby, Distributions, LinearAlgebra
@@ -220,6 +222,101 @@ same correction for `-Inf` starting points. BAT prints its progress and
 evaluates every sample a second time. Sample with any other BAT algorithm
 through BAT itself, as `bat_sample(Bilby.bat_posterior(problem), algorithm)`.
 
+## Result files
+
+`save_result` and `load_result` store a result in an HDF5 file once
+[HDF5](https://github.com/JuliaIO/HDF5.jl) is loaded.
+
+```julia
+using Bilby, HDF5
+
+result = add_derived(result; total = θ -> θ.slope + θ.intercept)
+save_result("run.h5", result)
+loaded = load_result("run.h5")
+
+loaded.posterior.parameters.total  # the derived column
+loaded.evidence.log_evidence       # as it was estimated
+loaded.provenance.seed             # 1
+```
+
+`add_derived` adds columns that are computed from the parameters of each row,
+and the result records them as derived. The file holds the posterior and
+weighted samples, the evidence, the sampled, fixed and derived parameter
+names, and the provenance with the settings, the seed and the state of the
+generator before the run. A fixed parameter is stored once. Evidence fields
+that are `missing` are left out. The backend's own object, `result.native`,
+is not stored.
+
+The file follows schema version 1 of the format `bilby.jl/result` and carries
+a SHA-256 checksum of its names, types, shapes and values. `load_result`
+verifies the checksum and refuses a file of another format or of a later
+schema version. Arrays are stored with one sample per row, as h5py reports
+them. `save_result` writes to a temporary file and moves it into place, and
+replaces an existing file only with `overwrite = true`.
+
+Metadata must be plain data: numbers, strings, symbols, arrays, tuples, named
+tuples and dictionaries with text keys. A sampler setting that is not plain
+data, such as a function, is stored as its description and loads as a
+`Bilby.Opaque`.
+
+`read_python_result` reads a result that Python Bilby saved as JSON or, with
+HDF5 loaded, as HDF5. It reads data only and refuses pickle files.
+
+```julia
+result = read_python_result("outdir/label_result.json")
+save_result("label.h5", result)
+```
+
+The columns that `search_parameter_keys` names become the sampled parameters,
+those of `fixed_parameter_keys` the fixed ones, and other columns, such as
+converted parameters, derived ones. Nested samples with a `weights` column
+become the weighted samples. With `use_ratio`, Python Bilby stores log
+likelihood ratios, and the reader adds the noise evidence so that the log
+likelihoods are absolute as in every Bilby.jl result. Evidence values of
+`NaN` become `missing`. The sampler settings, and the Bilby version, labels,
+injection parameters, priors and `meta_data` in the metadata, are kept as
+nested data. The reader is tested on result files of dynesty runs from Bilby
+2.8.3 and from the pinned upstream revision 3.1.0.dev12.
+
+## Checkpoints
+
+A nested sampling run with NestedSamplers can write its state to a file and
+continue from it after an interruption.
+
+```julia
+using Bilby, HDF5, NestedSamplers
+
+result = run_sampler(problem; sampler, seed = 1, dlogz = 0.1, checkpoint = "run.checkpoint.h5")
+```
+
+The run writes a checkpoint every ten minutes. When the same call runs again
+after an interruption, it continues from the file. The file is removed when
+the run completes. `Bilby.CheckpointPlan(path; seconds, iterations, resume,
+keep, callback)` sets the interval in seconds or in iterations, starts anew
+with `resume = false`, keeps the file with `keep = true`, and calls
+`callback(path, iteration)` after each checkpoint.
+
+A checkpoint holds the live points, the points that left the live set, the
+bounds, the proposal scale, the evidence sums and the state of the generator.
+It follows schema version 1 of the format `bilby.jl/checkpoint` with a
+checksum, and each write replaces the file in one move. A run needs a seed,
+or a `Random.Xoshiro` generator, so that its generator state can be stored.
+
+A run refuses a checkpoint that it cannot continue, with an error that names
+the difference: another parameter set, prior or fixed value, a likelihood
+that gives other values at eight probe points, which finds changed data,
+another sampler configuration, seed or NestedSamplers version, a file of
+another format or schema version, and a file that is truncated or fails its
+checksum. The stopping settings `dlogz`, `maxiter`, `maxcall` and `maxlogl`
+may change between the interrupted and the continued run. A checkpoint from
+another minor version of Julia is continued with a warning.
+
+In the tests, a process that is killed after a checkpoint and a new process
+that continues from it give the same weighted samples, posterior draws,
+evidence and likelihood count as an uninterrupted run. That holds on the same
+versions of Julia and NestedSamplers, where a run is repeatable from its seed.
+Turing and BAT runs have no checkpoints.
+
 The core supports Julia 1.x starting at 1.10. Run these commands from the
 repository root to load the package and run its tests.
 
@@ -241,10 +338,11 @@ of the package and clean depots. The Julia 1.10.0 tests also passed with
 | macOS arm64 | 1.10.0, 1.13.3 |
 | Linux x86_64 (emulated containers) | 1.10.14, 1.13.3 |
 
-The problem and result contracts, the structured priors and the sampler
-extensions were added after those checks. They have so far run on macOS arm64
-with Julia 1.13.3 only, the extensions with Turing 0.49.0, NestedSamplers
-0.9.0 and BAT 5.2.2 from the generic integration environment.
+The problem and result contracts, the structured priors, the sampler
+extensions, the result files and the checkpoints were added after those
+checks. They have so far run on macOS arm64 with Julia 1.13.3 only, the
+extensions with Turing 0.49.0, NestedSamplers 0.9.0, BAT 5.2.2 and HDF5 0.17.4
+from the generic integration environment.
 
 The core tests verify checked-in fixtures from two Python Bilby revisions
 using Julia alone, and compare the Bilby.jl densities with them. See the
@@ -253,7 +351,7 @@ fixtures or check their hashes.
 
 The [generic integration environment](test/environments/README.md) pins
 Turing, BAT, NestedSamplers, and HDF5 separately from the core, and runs the
-sampler tests.
+sampler, result file and checkpoint tests.
 
 See the [implementation plan](.omo/plans/bilby-jl-implementation.md) for the
 ordered work packages, reference revisions, and acceptance tests.

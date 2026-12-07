@@ -211,4 +211,93 @@ import Tables
             sampled_names = sampled_names(prior), fixed_names = fixed_names(prior),
         )
     end
+
+    @testset "derived columns" begin
+        posterior = Samples(
+            (a = [1.0, 2.0], b = [3.0, 4.0], c = [5.0, 5.0]);
+            log_likelihood = [-1.0, -2.0], log_prior = [-0.5, -0.25], chain = [1, 1], iteration = [7, 8],
+        )
+        weighted = Samples(
+            (a = [1.0, 2.0, 3.0], b = [3.0, 4.0, 5.0], c = fill(5.0, 3));
+            log_likelihood = [-1.0, -2.0, -3.0], log_weight = [-0.1, -1.3, -2.9],
+        )
+        provenance = Bilby.Provenance(sampler = "reader")
+        evidence = Evidence(log_evidence = -5.0, log_evidence_err = 0.1)
+        result = SamplingResult(;
+            posterior, weighted, evidence, provenance, sampled_names = (:a, :b), fixed_names = (:c,), native = :chain,
+        )
+        @test derived_names(result) == ()
+
+        # Each function sees the row with the columns that earlier functions added.
+        extended = add_derived(result; total = θ -> θ.a + θ.b, scaled = θ -> θ.total * θ.c, pair = θ -> [θ.a, θ.b])
+        @test derived_names(extended) == (:total, :scaled, :pair)
+        @test parameter_names(extended) == (:a, :b, :c, :total, :scaled, :pair)
+        @test sampled_names(extended) == (:a, :b) && fixed_names(extended) == (:c,)
+        @test coordinate_names(extended) == ["a", "b"]
+        @test extended.posterior.parameters.total == [4.0, 6.0]
+        @test extended.posterior.parameters.scaled == [20.0, 30.0]
+        @test extended.posterior.parameters.pair == [[1.0, 3.0], [2.0, 4.0]]
+        @test extended.posterior[2] == (a = 2.0, b = 4.0, c = 5.0, total = 6.0, scaled = 30.0, pair = [2.0, 4.0])
+        @test parameter_names(extended.weighted) == parameter_names(extended)
+        @test extended.weighted.parameters.total == [4.0, 6.0, 8.0]
+        @test extended.weighted.parameters.scaled == [20.0, 30.0, 40.0]
+        # The other columns, the weights included, are kept as they are.
+        @test extended.weighted.log_weight == weighted.log_weight
+        @test extended.weighted.log_likelihood == weighted.log_likelihood
+        @test extended.posterior.log_likelihood == [-1.0, -2.0] && extended.posterior.log_prior == [-0.5, -0.25]
+        @test extended.posterior.chain == [1, 1] && extended.posterior.iteration == [7, 8]
+        @test extended.evidence === evidence && extended.provenance === provenance && extended.native === :chain
+        @test parameter_names(result) == (:a, :b, :c) && result.weighted === weighted
+        @test Tables.columnnames(Tables.columns(extended.posterior)) ==
+            (:a, :b, :c, :total, :scaled, :pair, :log_likelihood, :log_prior, :chain, :iteration)
+        @test occursin(
+            "posterior: 2 draws of a, b (fixed: c) (derived: total, scaled, pair)",
+            sprint(show, MIME"text/plain"(), extended),
+        )
+
+        again = add_derived(extended; double = θ -> 2 * θ.total)
+        @test derived_names(again) == (:total, :scaled, :pair, :double)
+        @test again.weighted.parameters.double == [8.0, 12.0, 16.0]
+        unweighted = SamplingResult(; posterior, provenance, sampled_names = (:a, :b), fixed_names = (:c,))
+        @test add_derived(unweighted; total = θ -> θ.a + θ.b).weighted === nothing
+
+        # Weighted samples may leave derived columns out. They then take no later ones either.
+        partial = SamplingResult(;
+            posterior = extended.posterior, weighted, provenance,
+            sampled_names = (:a, :b), fixed_names = (:c,), derived_names = (:total, :scaled, :pair),
+        )
+        @test parameter_names(partial.weighted) == (:a, :b, :c)
+        more = add_derived(partial; double = θ -> 2 * θ.total)
+        @test parameter_names(more.weighted) == (:a, :b, :c)
+        @test more.posterior.parameters.double == [8.0, 12.0]
+
+        @test_throws "the result already has a column total" add_derived(extended; total = θ -> 0.0)
+        @test_throws "the result already has a column c" add_derived(result; c = θ -> 0.0)
+        @test_throws "give the derived columns as keywords" add_derived(result)
+        @test_throws "parameter name log_prior is reserved for a result column" add_derived(result; log_prior = θ -> 0.0)
+        @test_throws r"must partition the parameter columns" SamplingResult(;
+            posterior = extended.posterior, provenance, sampled_names = (:a, :b), fixed_names = (:c,),
+        )
+        @test_throws r"must partition the parameter columns" SamplingResult(;
+            posterior, provenance, sampled_names = (:a, :b), fixed_names = (:c,), derived_names = (:b,),
+        )
+        @test_throws r"may leave out derived ones only, found \(:a, :c, :total\)" SamplingResult(;
+            posterior = extended.posterior, provenance,
+            weighted = Samples((a = [1.0], c = [5.0], total = [4.0]); log_weight = [0.0]),
+            sampled_names = (:a, :b), fixed_names = (:c,), derived_names = (:total, :scaled, :pair),
+        )
+        @test_throws r"must have the parameter columns" SamplingResult(;
+            posterior = extended.posterior, provenance,
+            weighted = Samples((b = [3.0], a = [1.0], c = [5.0]); log_weight = [0.0]),
+            sampled_names = (:a, :b), fixed_names = (:c,), derived_names = (:total, :scaled, :pair),
+        )
+    end
+
+    @testset "evidence with infinite values" begin
+        # A value that follows exactly from the other two is accepted, as when a result is read back.
+        @test Evidence(log_evidence = -3.0, log_noise_evidence = -Inf, log_bayes_factor = Inf).log_bayes_factor == Inf
+        @test Evidence(log_evidence = -Inf, log_noise_evidence = -8.0, log_bayes_factor = -Inf).log_evidence == -Inf
+        @test_throws r"inconsistent evidence" Evidence(log_evidence = -3.0, log_noise_evidence = -Inf, log_bayes_factor = -Inf)
+        @test_throws r"inconsistent evidence" Evidence(log_evidence = Inf, log_noise_evidence = -Inf, log_bayes_factor = -Inf)
+    end
 end

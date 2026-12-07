@@ -8,12 +8,12 @@
 # `--suite smoke` runs short runs with loose margins. `--suite statistical`
 # runs the predeclared multi-chain and multi-seed qualification with tight
 # margins. `--only turing,nested` limits the run to the named test groups, out of
-# turing, nested, bat and gate.
+# turing, nested, bat, gate, storage and checkpoint.
 
 using Bilby
 using Test
 
-const GROUPS = ("turing", "nested", "bat", "gate")
+const GROUPS = ("turing", "nested", "bat", "gate", "storage", "checkpoint")
 
 function option(name, default)
     position = findfirst(==(name), ARGS)
@@ -28,6 +28,7 @@ SUITE in ("smoke", "statistical") && !isempty(SELECTED) && all(in(GROUPS), SELEC
 
 # The fixture reader also verifies the cached Python Bilby fixtures.
 include(joinpath(@__DIR__, "..", "python_reference.jl"))
+include(joinpath(@__DIR__, "..", "result_helpers.jl"))
 include("analytic.jl")
 include("common.jl")
 for group in GROUPS

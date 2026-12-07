@@ -3,10 +3,12 @@
 import argparse
 import hashlib
 import json
+import logging
 import math
 import os
 import platform
 import re
+import tempfile
 import tomllib
 from importlib import metadata
 from pathlib import Path
@@ -17,6 +19,9 @@ PYTHON_VERSION = "3.12.12"
 BILBY_REPOSITORY = "https://github.com/bilby-dev/bilby"
 PSD_FLAG = "BILBY_INCORRECT_PSD_NORMALIZATION"
 MANIFEST_NAME = "manifest.toml"
+# A case builder returns the files that accompany its fixture under this key.
+# The fixture lists their names and checksums in its `files` table.
+ATTACHMENTS = "__attachments__"
 
 PROFILES = {
     "stable": {
@@ -33,6 +38,7 @@ PROFILES = {
             "half_box_constraint",
             "gaussian_mixture",
             "synthetic_gw_psd",
+            "dynesty_regression_result",
         ],
     },
     "main": {
@@ -49,6 +55,7 @@ PROFILES = {
             "half_box_constraint",
             "gaussian_mixture",
             "synthetic_gw_psd",
+            "dynesty_regression_result",
         ],
     },
     "stable_legacy_psd": {
@@ -755,6 +762,161 @@ def case_synthetic_gw_psd(bilby, np, profile):
     return result
 
 
+def case_dynesty_regression_result(bilby, np, profile):
+    case = "dynesty_regression_result"
+    random_seed = 20261361
+    x = [-1.0, 0.0, 1.5, 2.0, 3.0]
+    y = [-1.625, -0.25, 1.875, 2.125, 3.625]
+    sigma = 0.5
+    prior_mean = [0.25, 0.5]
+    prior_std = [1.25, 0.75]
+    injection = {"slope": 1.25, "intercept": -0.25, "sigma": sigma}
+    x_array = np.array(x)
+    y_array = np.array(y)
+
+    def gaussian_log_likelihood(residual, noise):
+        return float(-0.5 * np.sum((residual / noise) ** 2) - len(x) * math.log(noise * math.sqrt(math.tau)))
+
+    # A finite noise likelihood makes Bilby sample and store the likelihood ratio.
+    class LineLikelihood(bilby.core.likelihood.Likelihood):
+        def __init__(self):
+            super().__init__()
+
+        def log_likelihood(self, parameters=None):
+            p = parameters
+            model = float(p["slope"]) * x_array + float(p["intercept"])
+            return gaussian_log_likelihood(y_array - model, float(p["sigma"]))
+
+        def noise_log_likelihood(self, parameters=None):
+            return gaussian_log_likelihood(y_array, sigma)
+
+    priors = bilby.core.prior.PriorDict()
+    priors["slope"] = bilby.core.prior.Gaussian(prior_mean[0], prior_std[0], name="slope", latex_label="$m$")
+    priors["intercept"] = bilby.core.prior.Gaussian(prior_mean[1], prior_std[1], name="intercept", latex_label="$c$")
+    priors["sigma"] = bilby.core.prior.DeltaFunction(sigma, name="sigma")
+
+    def add_sum(sample, *args, **kwargs):
+        converted = sample.copy()
+        converted["sum"] = converted["slope"] + converted["intercept"]
+        return converted
+
+    logger = bilby.core.utils.logger
+    level = logger.level
+    logger.setLevel(logging.ERROR)
+    attachments = {}
+    try:
+        with tempfile.TemporaryDirectory() as directory:
+            bilby.core.utils.random.seed(random_seed)
+            result = bilby.run_sampler(
+                likelihood=LineLikelihood(),
+                priors=priors,
+                sampler="dynesty",
+                nlive=40,
+                dlogz=0.5,
+                sample="rwalk",
+                npool=1,
+                seed=random_seed,
+                outdir=directory,
+                label="regression",
+                save=False,
+                resume=False,
+                check_point=False,
+                check_point_plot=False,
+                print_progress=False,
+                injection_parameters=dict(injection),
+                conversion_function=add_sum,
+                meta_data={"note": "fixture", "shape": [5], "nested": {"flag": True, "none": None}},
+            )
+            # Fix the fields that depend on the machine or the clock, so that
+            # the files regenerate with the same content.
+            result.outdir = "outdir"
+            result.sampling_time = 1.5
+            result.sampler_kwargs["print_func"] = None
+            for extension in ("json", "hdf5"):
+                filename = f"{case}.{extension}"
+                result.save_to_file(filename=filename, outdir=directory, extension=extension, overwrite=True)
+                attachments[extension] = (filename, Path(directory, filename).read_bytes())
+            reread = {
+                extension: bilby.core.result.read_in_result(filename=str(Path(directory, filename)))
+                for extension, (filename, _) in attachments.items()
+            }
+    finally:
+        logger.setLevel(level)
+
+    posterior = result.posterior
+    nested = result.nested_samples
+    def same_table(one, other):
+        return set(one.columns) == set(other.columns) and all(
+            np.array_equal(one[name].to_numpy(), other[name].to_numpy()) for name in one.columns
+        )
+
+    for extension, other in reread.items():
+        if not same_table(other.posterior, posterior) or not same_table(other.nested_samples, nested):
+            raise ValueError(f"the {extension} result file does not read back as it was written")
+    if result.outdir != "outdir" or not result.use_ratio:
+        raise ValueError("the result does not have the expected outdir and likelihood ratio settings")
+
+    def column_means(table):
+        return {name: float(table[name].mean()) for name in table.columns}
+
+    def row(table, index):
+        return {name: float(table[name].iloc[index]) for name in table.columns}
+
+    weights = nested["weights"].to_numpy()
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "case": case,
+        "profile": profile,
+        "construction": (
+            "Seeded dynesty run of the linear regression with a fixed noise level, saved by Bilby as JSON and HDF5"
+        ),
+        "random_seed": random_seed,
+        "normalized_fields": ["outdir", "sampling_time", "sampler_kwargs.print_func"],
+        "x": x,
+        "y": y,
+        "prior_mean": prior_mean,
+        "prior_std": prior_std,
+        "label": result.label,
+        "sampler": result.sampler,
+        "version": result.version,
+        "outdir": result.outdir,
+        "use_ratio": bool(result.use_ratio),
+        "search_parameter_keys": list(result.search_parameter_keys),
+        "fixed_parameter_keys": list(result.fixed_parameter_keys),
+        "parameter_labels": list(result.parameter_labels),
+        "posterior_columns": list(posterior.columns),
+        "posterior_rows": len(posterior),
+        "nested_columns": list(nested.columns),
+        "nested_rows": len(nested),
+        "nested_weight_sum": float(weights.sum()),
+        "nested_weighted_mean": [
+            float((weights * nested[name].to_numpy()).sum() / weights.sum()) for name in result.search_parameter_keys
+        ],
+        "log_evidence": float(result.log_evidence),
+        "log_evidence_err": float(result.log_evidence_err),
+        "log_noise_evidence": float(result.log_noise_evidence),
+        "log_bayes_factor": float(result.log_bayes_factor),
+        "information_gain": float(result.information_gain),
+        "num_likelihood_evaluations": int(result.num_likelihood_evaluations),
+        "sampling_time": float(result.sampling_time),
+        "sampler_nlive": int(result.sampler_kwargs["nlive"]),
+        "sampler_sample": str(result.sampler_kwargs["sample"]),
+        "sampler_dlogz": float(result.sampler_kwargs["dlogz"]),
+        "meta_data_note": result.meta_data["note"],
+        "files": {
+            extension: {"file": filename, "sha256": hashlib.sha256(payload).hexdigest()}
+            for extension, (filename, payload) in attachments.items()
+        },
+        "injection_parameters": {name: float(value) for name, value in result.injection_parameters.items()},
+        "posterior_mean": column_means(posterior),
+        "posterior_first": row(posterior, 0),
+        "posterior_last": row(posterior, -1),
+        "nested_first": row(nested, 0),
+        "nested_last": row(nested, -1),
+        ATTACHMENTS: dict(attachments.values()),
+    }
+
+
 CASE_BUILDERS = {
     "gaussian_regression": case_gaussian_regression,
     "sampled_noise_regression": case_sampled_noise_regression,
@@ -764,6 +926,7 @@ CASE_BUILDERS = {
     "half_box_constraint": case_half_box_constraint,
     "gaussian_mixture": case_gaussian_mixture,
     "synthetic_gw_psd": case_synthetic_gw_psd,
+    "dynesty_regression_result": case_dynesty_regression_result,
 }
 
 
@@ -778,7 +941,10 @@ def export(profile, output):
     fixtures_manifest = {}
     for case in spec["cases"]:
         filename = f"{case}.toml"
-        payload = toml_document(CASE_BUILDERS[case](bilby, np, profile)).encode("utf-8")
+        data = CASE_BUILDERS[case](bilby, np, profile)
+        for attachment, content in data.pop(ATTACHMENTS, {}).items():
+            (output / attachment).write_bytes(content)
+        payload = toml_document(data).encode("utf-8")
         (output / filename).write_bytes(payload)
         fixtures_manifest[case] = {
             "file": filename,
@@ -862,6 +1028,16 @@ def verify(profile, output):
             or data.get("profile") != profile
         ):
             raise ValueError(f"{filename} schema, case or profile is incompatible")
+        for kind, attachment in data.get("files", {}).items():
+            attachment_path = output / attachment["file"]
+            if not attachment_path.is_file():
+                raise ValueError(f"missing {kind} file {attachment_path} of {filename}")
+            attachment_digest = hashlib.sha256(attachment_path.read_bytes()).hexdigest()
+            if attachment_digest != attachment["sha256"]:
+                raise ValueError(
+                    f"{attachment['file']} SHA-256 mismatch: expected {attachment['sha256']}, "
+                    f"found {attachment_digest}"
+                )
 
 
 def main():

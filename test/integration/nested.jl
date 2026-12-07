@@ -231,7 +231,7 @@ end
         @test length(short.weighted) == 500
 
         @test capabilities(Nested(2, 200)) == SamplerCapabilities(;
-            input = :likelihood, evidence = true, evidence_error = true, weighted_samples = true,
+            input = :likelihood, evidence = true, evidence_error = true, weighted_samples = true, state_export = true,
         )
         @test_throws r"built for 3 dimensions, but the prior takes 2 unit-cube coordinates" run_sampler(
             problem; sampler = Nested(3, 200),

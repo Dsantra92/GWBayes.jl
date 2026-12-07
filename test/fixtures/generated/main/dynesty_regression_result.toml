@@ -1,0 +1,87 @@
+schema_version = 2
+case = "dynesty_regression_result"
+profile = "main"
+construction = "Seeded dynesty run of the linear regression with a fixed noise level, saved by Bilby as JSON and HDF5"
+random_seed = 20261361
+normalized_fields = ["outdir", "sampling_time", "sampler_kwargs.print_func"]
+x = [-1.0, 0.0, 1.5, 2.0, 3.0]
+y = [-1.625, -0.25, 1.875, 2.125, 3.625]
+prior_mean = [0.25, 0.5]
+prior_std = [1.25, 0.75]
+label = "regression"
+sampler = "dynesty"
+version = "bilby=3.1.0.dev12+g8ee582ac1"
+outdir = "outdir"
+use_ratio = true
+search_parameter_keys = ["slope", "intercept"]
+fixed_parameter_keys = ["sigma"]
+parameter_labels = ["$m$", "$c$"]
+posterior_columns = ["slope", "intercept", "sigma", "log_likelihood", "log_prior", "sum"]
+posterior_rows = 87
+nested_columns = ["slope", "intercept", "weights", "log_likelihood"]
+nested_rows = 252
+nested_weight_sum = 1.0
+nested_weighted_mean = [1.22721121312, -0.120507268539]
+log_evidence = -5.69307967044
+log_evidence_err = 0.292160969136
+log_noise_evidence = -48.8789567632
+log_bayes_factor = 43.1858770928
+information_gain = 3.34724308117
+num_likelihood_evaluations = 2078
+sampling_time = 1.5
+sampler_nlive = 40
+sampler_sample = "rwalk"
+sampler_dlogz = 0.5
+meta_data_note = "fixture"
+
+[files]
+
+[files.json]
+file = "dynesty_regression_result.json"
+sha256 = "b4bf01ded89f35ddd4159fd36d037b1c445fdebf2c390d454b6403453c870b4d"
+
+[files.hdf5]
+file = "dynesty_regression_result.hdf5"
+sha256 = "c0683781c42aaef730e15cf8762b4e2379b54470e123487b5d19655ab534c100"
+
+[injection_parameters]
+slope = 1.25
+intercept = -0.25
+sigma = 0.5
+sum = 1.0
+
+[posterior_mean]
+slope = 1.23768410083
+intercept = -0.143421379004
+sigma = 0.5
+log_likelihood = 46.7014644286
+log_prior = -2.49883574931
+sum = 1.09426272182
+
+[posterior_first]
+slope = 0.954347979679
+intercept = -0.0445564203486
+sigma = 0.5
+log_likelihood = 44.9682180949
+log_prior = -2.19568510747
+sum = 0.909791559331
+
+[posterior_last]
+slope = 1.29443086287
+intercept = -0.294344486259
+sigma = 0.5
+log_likelihood = 47.5796780816
+log_prior = -2.68327993255
+sum = 1.00008637661
+
+[nested_first]
+slope = -2.14322980391
+intercept = -1.3425496734
+weights = 8.54283516675e-208
+log_likelihood = -429.200010063
+
+[nested_last]
+slope = 1.29443086287
+intercept = -0.294344486259
+weights = 0.0104014082317
+log_likelihood = 47.5796780816

@@ -42,3 +42,7 @@ sha256 = "cb35ea05cbdfd63cda381b5c0231eca8bacd542c65ef6b12d021d75d281416bd"
 [fixtures.synthetic_gw_psd]
 file = "synthetic_gw_psd.toml"
 sha256 = "29e5a04d04c688ec5e9be03e766fda2dfb68f73da24d49d190319ed4a67029fe"
+
+[fixtures.dynesty_regression_result]
+file = "dynesty_regression_result.toml"
+sha256 = "cba89a141d7af49fc7a7003eb1f4b460b8310361c17fa4e095c14140714dc859"

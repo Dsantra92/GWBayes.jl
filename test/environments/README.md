@@ -42,10 +42,11 @@ JULIA_LOAD_PATH=@:@stdlib \
   rtk julia --startup-file=no --project=test/environments/generic test/integration/generic.jl --suite smoke
 ```
 
-The tests come in four groups, `turing`, `nested`, `bat` and `gate`.
-`--only nested,bat` runs the named groups. Both suites use fixed seeds.
-`--suite smoke` takes about a minute and a half after precompilation, and
-`--suite statistical` about two and a half minutes.
+The tests come in six groups, `turing`, `nested`, `bat`, `gate`, `storage`
+and `checkpoint`. `--only nested,bat` runs the named groups. Both suites use
+fixed seeds. `--suite smoke` takes about two minutes after precompilation,
+and `--suite statistical` a little over three minutes.
+The `storage` and `checkpoint` groups are the same in both suites.
 
 | | Smoke | Statistical |
 | --- | --- | --- |
@@ -78,7 +79,27 @@ for independent and conditional priors, and run BAT's nested sampling on five
 of the cases above. The gate tests sample the regression with independent and
 with correlated Gaussian priors through NUTS, NestedSamplers and BAT, and
 compare the posterior moments of the three with each other and the evidences
-of the two nested samplers.
+of the two nested samplers. They also save the result of each backend to an
+HDF5 file and require that it loads as it was written.
+
+The storage tests write results to HDF5 and read them back: weighted and
+unweighted samples, array-valued, fixed and derived columns, empty and
+infinite evidence fields, settings, metadata and the generator state. They
+read the JSON and HDF5 result files that Python Bilby 2.8.3 and the pinned
+upstream revision wrote, compare them with the values that Python Bilby
+reported, and convert them to result files. They also check the errors for
+truncated and changed files, other formats and schema versions, and shapes
+that disagree with the schema.
+
+The checkpoint tests interrupt a NestedSamplers run after a checkpoint and
+continue it, and require the weighted samples, posterior draws, evidence and
+likelihood count of the uninterrupted run, bit for bit. One test kills the
+sampling process with `SIGKILL` right after a checkpoint and continues in a
+new process. The cases cover single and multiple bounding ellipsoids, no
+bounds, and the rejection, random walk, random stagger and slice proposals.
+The tests also check that a run refuses a checkpoint with other data, another
+prior, sampler, seed, NestedSamplers version, format or schema version, and a
+truncated or changed file, and leaves that file as it was.
 
 In the statistical suite the largest mean evidence error over 20 seeds was
 -0.021 ± 0.029, in the fixed-noise regression through BAT. The scatter of the
@@ -96,9 +117,11 @@ undeclared imports. On macOS, the bootstrap and core tests also passed offline
 after moving the checkout and reusing the same depot. The load check skips
 new precompiled caches and uses minimal optimization.
 
-Full precompilation and both suites of all four groups passed on macOS arm64
-only. HDF5 result round trips remain unverified. Of BAT's samplers only its
-nested sampling runs through Bilby.
+Full precompilation and both suites of all six groups passed on macOS arm64
+only. Of BAT's samplers only its nested sampling runs through Bilby. A
+checkpoint continues a NestedSamplers run only. The equality of a continued
+run with an uninterrupted one is tested within one version of Julia and
+NestedSamplers on one machine.
 
 ## Gravitational waves
 

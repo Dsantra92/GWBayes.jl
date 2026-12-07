@@ -2,6 +2,7 @@
 # NUTS, NestedSamplers and BAT's nested sampling.
 
 using BAT: EllipsoidalNestedSampling
+import HDF5
 using NestedSamplers: Nested
 using Turing: NUTS
 
@@ -56,6 +57,15 @@ function check_gate(problem, log_evidence, monitors; seed)
         @test keys(point) == parameter_names(problem)
         @test result.posterior.log_likelihood[row] ≈ log_likelihood(problem, point)
         @test result.posterior.log_prior[row] ≈ log_prior(problem, point)
+    end
+
+    # The result of every backend is read back from a file as it was written.
+    mktempdir() do directory
+        for (backend, result) in pairs(results)
+            loaded = load_result(save_result(joinpath(directory, "$backend.h5"), result))
+            @test same_result(result, loaded)
+            @test loaded.provenance.seed === seed && loaded.native === nothing
+        end
     end
     return results
 end
