@@ -1,12 +1,12 @@
 [deps]
 BAT = "c0cd4b16-88b7-57fa-983b-ab80aecada7e"
-Bilby = "a856380d-28d0-4c9e-967b-3eae64fe5535"
+GWBayes = "a856380d-28d0-4c9e-967b-3eae64fe5535"
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 NestedSamplers = "41ceaf6f-1696-4a54-9b49-2e7a9ec3782e"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
-Bilby = {path = "../../.."}
+GWBayes = {path = "../../.."}
 
 [compat]
 BAT = "=5.2.2"

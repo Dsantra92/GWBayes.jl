@@ -17,17 +17,17 @@ function instantiate_env(env)
     realpath(Base.active_project()) == realpath(project) || error("Unexpected project")
     Pkg.is_manifest_current(env) === true || error("Stale manifest in $env")
 
-    bilby = only(metadata["deps"]["Bilby"])
+    package = only(metadata["deps"]["GWBayes"])
     checkout = TOML.parsefile(joinpath(root, "Project.toml"))
-    bilby["uuid"] == checkout["uuid"] && bilby["version"] == checkout["version"] ||
-        error("Manifest does not match this Bilby checkout")
-    isabspath(bilby["path"]) && error("Expected a relative Bilby source path")
-    realpath(joinpath(env, bilby["path"])) == root || error("Unexpected Bilby source")
+    package["uuid"] == checkout["uuid"] && package["version"] == checkout["version"] ||
+        error("Manifest does not match this GWBayes checkout")
+    isabspath(package["path"]) && error("Expected a relative GWBayes source path")
+    realpath(joinpath(env, package["path"])) == root || error("Unexpected GWBayes source")
 
     Pkg.instantiate(; julia_version_strict=true)
     read(manifest, String) == lock || error("Manifest changed during installation")
-    realpath(Base.find_package("Bilby")) == realpath(joinpath(root, "src", "Bilby.jl")) ||
-        error("Bilby does not load from this checkout")
+    realpath(Base.find_package("GWBayes")) == realpath(joinpath(root, "src", "GWBayes.jl")) ||
+        error("GWBayes does not load from this checkout")
     Pkg.status()
 end
 

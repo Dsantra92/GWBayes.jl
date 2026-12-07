@@ -33,12 +33,12 @@ struct ForeignGaussian
     observations::Vector{Float64}
 end
 foreign_square(value::Float64) = ccall(:pow, Cdouble, (Cdouble, Cdouble), value, 2.0)
-function Bilby.log_likelihood(likelihood::ForeignGaussian, θ::NamedTuple)
+function GWBayes.log_likelihood(likelihood::ForeignGaussian, θ::NamedTuple)
     return -sum(foreign_square(observation - θ.mu) for observation in likelihood.observations) / 2
 end
-Bilby.is_differentiable(::ForeignGaussian) = false
+GWBayes.is_differentiable(::ForeignGaussian) = false
 
-# A dependent prior written as a Turing model around a Bilby likelihood.
+# A dependent prior written as a Turing model around a GWBayes likelihood.
 @model function triangle(likelihood)
     x ~ Uniform(0, 1)
     y ~ Uniform(0, x)
@@ -51,9 +51,9 @@ end
 end
 
 @testset "Turing workflow ($SUITE)" begin
-    extension = Base.get_extension(Bilby, :BilbyTuringExt)
+    extension = Base.get_extension(GWBayes, :GWBayesTuringExt)
     @test extension isa Module
-    @test isempty(Test.detect_ambiguities(Bilby, extension))
+    @test isempty(Test.detect_ambiguities(GWBayes, extension))
     fixtures = read_python_reference_profile(joinpath(PYTHON_REFERENCE_ROOT, "stable"), "stable")
     regression = fixtures["gaussian_regression"]
     x = reference_vector(regression["x"], "x")
@@ -70,8 +70,8 @@ end
     sampled_noise = BayesianProblem(ObservationLikelihood(line, y), merge(scalar_priors, (sigma = Uniform(lo, hi),)))
 
     @testset "pointwise prior, likelihood and linked Jacobian" begin
-        # The model Bilby samples reproduces the Python Bilby densities.
-        model = Bilby.turing_model(fixed_noise)
+        # The model GWBayes samples reproduces the Python Bilby densities.
+        model = GWBayes.turing_model(fixed_noise)
         points = reference_rows(regression["points"], "points", 2)
         for (index, point) in enumerate(points)
             θ = (θ = (slope = point[1], intercept = point[2]),)
@@ -84,7 +84,7 @@ end
         @test LogDensityProblems.logdensity(linked, points[3]) ≈ log_joint(fixed_noise, points[3])
 
         fixture = fixtures["sampled_noise_regression"]
-        model = Bilby.turing_model(sampled_noise)
+        model = GWBayes.turing_model(sampled_noise)
         linked = LogDensityFunction(model, DynamicPPL.getlogjoint_internal, DynamicPPL.LinkAll())
         @test LogDensityProblems.dimension(linked) == 3
         points = reference_rows(fixture["points"], "points", 3)
@@ -123,7 +123,7 @@ end
         @test sampled_names(result) == (:slope, :intercept)
         @test fixed_names(result) == (:sigma,)
         @test coordinate_names(result) == ["slope", "intercept"]
-        @test Bilby.Tables.schema(posterior).names ==
+        @test GWBayes.Tables.schema(posterior).names ==
               (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :chain, :iteration)
         @test all(==(fixed_sigma), posterior.parameters.sigma)
         @test posterior.parameters.slope == vec(collect(chain[@varname(θ.slope)]))
@@ -131,7 +131,7 @@ end
         @test posterior.iteration == repeat((MCMC.adapts + 1):(MCMC.adapts + MCMC.draws); outer = MCMC.chains)
         @test posterior.iteration == repeat(collect(FlexiChains.iter_indices(chain)); outer = MCMC.chains)
 
-        # Bilby's physical prior and likelihood agree with the values Turing recorded.
+        # GWBayes's physical prior and likelihood agree with the values Turing recorded.
         @test posterior.log_prior ≈ vec(collect(chain[:logprior]))
         @test posterior.log_likelihood == vec(collect(chain[:loglikelihood]))
         for row in (1, MCMC.draws + 1, total)
@@ -203,7 +203,7 @@ end
         check_coordinate(result, @varname(x), posterior.parameters.x, 2 / 3, sqrt(1 / 18))
         check_coordinate(result, @varname(y), posterior.parameters.y, 1 / 3, sqrt(1 / 18))
 
-        # The prior of y given x is 1/x, and the Bilby likelihood entered through @addlogprob!.
+        # The prior of y given x is 1/x, and the GWBayes likelihood entered through @addlogprob!.
         @test posterior.log_prior ≈ -log.(posterior.parameters.x)
         @test posterior.log_likelihood ≈ log.(posterior.parameters.x)
         @test posterior.chain == repeat(1:MCMC.chains; inner = MCMC.draws)
@@ -256,10 +256,10 @@ end
         @test !capabilities(MH()).requires_gradient
         @test_throws r"chain_type cannot be set" run_sampler(sampled_noise; settings..., chain_type = Any)
         @test_throws r"draws and chains must be positive" run_sampler(sampled_noise; settings..., draws = 0)
-        @test_throws r"no Bilby sampler backend is defined for .*HMC" run_sampler(
+        @test_throws r"no GWBayes sampler backend is defined for .*HMC" run_sampler(
             sampled_noise; sampler = HMC(0.1, 5),
         )
-        @test_throws r"has no sampled parameters" Bilby.turing_model(BayesianProblem(θ -> 0.0, (x = 1.0,)))
+        @test_throws r"has no sampled parameters" GWBayes.turing_model(BayesianProblem(θ -> 0.0, (x = 1.0,)))
         counted = BayesianProblem(θ -> 0.0, (rate = Gamma(2.0, 1.0), count = Poisson(3.0)))
         @test_throws r"does not accept the discrete parameters" run_sampler(counted; sampler = MH())
     end

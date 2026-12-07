@@ -1,6 +1,6 @@
 # Analytic and quadrature results that the sampler tests compare against.
 
-using Bilby.Distributions
+using GWBayes.Distributions
 using LinearAlgebra: Diagonal, I, Symmetric
 using Random: Xoshiro
 using Statistics: cor, mean, std, var

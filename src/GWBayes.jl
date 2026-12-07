@@ -1,4 +1,4 @@
-module Bilby
+module GWBayes
 
 using Distributions:
     Distributions,

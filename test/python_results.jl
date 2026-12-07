@@ -33,7 +33,7 @@ end
 python_table(columns::Pair...) = Dict{String, Any}("__dataframe__" => true, "content" => Dict{String, Any}(columns...))
 
 @testset "Python Bilby results" begin
-    read(pairs::Pair...) = Bilby._python_result(python_document(pairs...), "run.json")
+    read(pairs::Pair...) = GWBayes._python_result(python_document(pairs...), "run.json")
 
     @testset "reference files" begin
         for profile in ("stable", "main")
@@ -199,7 +199,7 @@ python_table(columns::Pair...) = Dict{String, Any}("__dataframe__" => true, "con
         @test provenance.settings === (;)
         @test ismissing(provenance.likelihood_evaluations) && ismissing(provenance.sampling_time)
         @test ismissing(provenance.seed) && ismissing(provenance.rng_type) && provenance.initial_rng === nothing
-        @test provenance.julia_version == VERSION && provenance.bilby_version == Bilby.BILBY_VERSION
+        @test provenance.julia_version == VERSION && provenance.gwbayes_version == GWBayes.GWBAYES_VERSION
         @test provenance.metadata == (
             source = "Python Bilby", version = nothing, outdir = nothing, parameter_labels = nothing,
             information_gain = nothing, injection_parameters = nothing, priors = nothing, meta_data = nothing,
@@ -288,7 +288,7 @@ python_table(columns::Pair...) = Dict{String, Any}("__dataframe__" => true, "con
         @test_throws "cannot tell the format of run.txt from its name. A Python Bilby result file ends in .json, .h5 or .hdf5" read_python_result(
             "run.txt",
         )
-        if Base.get_extension(Bilby, :BilbyHDF5Ext) === nothing
+        if Base.get_extension(GWBayes, :GWBayesHDF5Ext) === nothing
             @test_throws "reading and writing run.hdf5 needs the HDF5 package. Load it with `using HDF5`" read_python_result("run.hdf5")
         end
         mktempdir() do directory

@@ -9,9 +9,9 @@ function check_nested(name, problem, log_evidence, monitors)
 end
 
 @testset "Nested sampling ($SUITE)" begin
-    extension = Base.get_extension(Bilby, :BilbyNestedSamplersExt)
+    extension = Base.get_extension(GWBayes, :GWBayesNestedSamplersExt)
     @test extension isa Module
-    @test isempty(Test.detect_ambiguities(Bilby, extension))
+    @test isempty(Test.detect_ambiguities(GWBayes, extension))
     fixtures = read_python_reference_profile(joinpath(PYTHON_REFERENCE_ROOT, "stable"), "stable")
 
     regression = fixtures["gaussian_regression"]
@@ -163,8 +163,8 @@ end
         settings = (sampler = Nested(2, 200), dlogz = 0.2)
         result = run_sampler(problem; settings..., seed = 31, label = "nested", require = (:evidence, :evidence_error, :weighted_samples))
         posterior, weighted = result.posterior, result.weighted
-        @test Bilby.Tables.schema(weighted).names == (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :log_weight)
-        @test Bilby.Tables.schema(posterior).names ==
+        @test GWBayes.Tables.schema(weighted).names == (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :log_weight)
+        @test GWBayes.Tables.schema(posterior).names ==
               (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :chain, :iteration)
         @test sampled_names(result) == (:slope, :intercept)
         @test fixed_names(result) == (:sigma,)

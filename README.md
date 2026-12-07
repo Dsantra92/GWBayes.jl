@@ -1,6 +1,6 @@
-# Bilby.jl
+# GWBayes.jl
 
-Bilby.jl is a Julia package for Bayesian inference, with gravitational-wave
+GWBayes.jl is a Julia package for Bayesian inference, with gravitational-wave
 workflows designed for numerical comparison with Python Bilby.
 
 The core defines a Bayesian problem from a likelihood and named priors,
@@ -14,7 +14,7 @@ files, result files of Python Bilby are read, and a nested sampling run can
 continue from a checkpoint.
 
 ```julia
-using Bilby, Distributions, LinearAlgebra
+using GWBayes, Distributions, LinearAlgebra
 
 x = [-1.0, 0.0, 1.5, 2.0, 3.0]
 y = [-1.625, -0.25, 1.875, 2.125, 3.625]
@@ -37,7 +37,7 @@ distribution over the observations. `run_sampler(problem; sampler, seed)`
 returns a `SamplingResult` with posterior draws as a
 [Tables.jl](https://tables.juliadata.org) table, optional weighted samples,
 evidence and provenance. A backend supports a sampler type by defining
-`Bilby.capabilities` and `Bilby.run_backend` for it.
+`GWBayes.capabilities` and `GWBayes.run_backend` for it.
 
 ## Priors
 
@@ -86,11 +86,11 @@ the one above.
 
 ## Sampling with Turing
 
-Bilby samples with Turing 0.49 once both packages are loaded. Turing exports
+GWBayes samples with Turing 0.49 once both packages are loaded. Turing exports
 the distributions used below.
 
 ```julia
-using Bilby, LinearAlgebra, Turing
+using GWBayes, LinearAlgebra, Turing
 
 result = run_sampler(problem; sampler = NUTS(), seed = 1, draws = 1_000, chains = 4)
 
@@ -108,15 +108,15 @@ table stacks the chains and adds the columns `log_likelihood`, `log_prior`,
 chain samplers estimate no evidence, so `result.evidence.log_evidence` is
 `missing` and `require = :evidence` fails before sampling.
 
-`Bilby.turing_model(problem)` returns the model that Bilby samples. It draws
+`GWBayes.turing_model(problem)` returns the model that GWBayes samples. It draws
 the sampled parameters from the prior as one named tuple `θ`, so the native
 chain holds them under that name and `result.native[@varname(θ.slope)]` reads
 one of them. Turing samples each parameter in unconstrained coordinates and
 includes the Jacobian of that transform.
 
-Turing samples independent Bilby priors. A Turing model of your own is
+Turing samples independent GWBayes priors. A Turing model of your own is
 sampled the same way, so write a prior in which one parameter bounds another
-as a model and add a Bilby likelihood with `@addlogprob!`. The nested samplers
+as a model and add a GWBayes likelihood with `@addlogprob!`. The nested samplers
 below take such a prior as a `ConditionalPrior`.
 
 ```julia
@@ -138,20 +138,20 @@ divergent transitions. Check `sum(result.native[:numerical_error])`.
 
 NUTS differentiates the model. A likelihood that cannot be differentiated,
 such as one that calls a C library, declares this with
-`Bilby.is_differentiable(::MyLikelihood) = false`. Bilby then rejects NUTS for
+`GWBayes.is_differentiable(::MyLikelihood) = false`. GWBayes then rejects NUTS for
 it, and `sampler = MH()` samples it without gradients, proposing from the
-prior. Bilby cannot make this check for a Turing model of your own.
+prior. GWBayes cannot make this check for a Turing model of your own.
 
-Bilby runs `NUTS` and `MH` only, and neither accepts a Bilby prior with
+GWBayes runs `NUTS` and `MH` only, and neither accepts a GWBayes prior with
 discrete parameters. An `LKJ` prior can fail under NUTS in the pinned
-packages, with or without Bilby, when a trajectory reaches a singular matrix.
+packages, with or without GWBayes, when a trajectory reaches a singular matrix.
 
 ## Nested sampling
 
-Bilby samples with NestedSamplers 0.9 once both packages are loaded.
+GWBayes samples with NestedSamplers 0.9 once both packages are loaded.
 
 ```julia
-using Bilby, Distributions, LinearAlgebra, NestedSamplers
+using GWBayes, Distributions, LinearAlgebra, NestedSamplers
 
 sampler = Nested(cube_dimension(problem), 1_000)  # two sampled parameters, 1000 live points
 result = run_sampler(problem; sampler, seed = 1, dlogz = 0.1)
@@ -174,7 +174,7 @@ weights, evidence and evidence error as NestedSamplers reported them.
 
 A likelihood may return `-Inf` to exclude a region. NestedSamplers counts the
 starting points excluded this way as ordinary shrinkage, which raised the log
-evidence by 0.19 in a test that excludes half of the prior. Bilby replaces
+evidence by 0.19 in a test that excludes half of the prior. GWBayes replaces
 that shrinkage by the valid fraction of the starting points and adds the
 uncertainty of that fraction to the evidence error. `result.native.excluded`
 counts those points.
@@ -191,13 +191,13 @@ evidence error of that problem was -0.07 ± 0.04.
 
 ## BAT
 
-Loading BAT 5.2 converts Bilby problems to BAT.
+Loading BAT 5.2 converts GWBayes problems to BAT.
 
 ```julia
-using BAT, Bilby, Distributions, LinearAlgebra, NestedSamplers
+using BAT, GWBayes, Distributions, LinearAlgebra, NestedSamplers
 
-Bilby.bat_prior(problem)                  # distprod(slope = Normal(0.25, 1.25), intercept = Normal(0.5, 0.75))
-posterior = Bilby.bat_posterior(problem)  # a BAT posterior measure
+GWBayes.bat_prior(problem)                  # distprod(slope = Normal(0.25, 1.25), intercept = Normal(0.5, 0.75))
+posterior = GWBayes.bat_posterior(problem)  # a BAT posterior measure
 
 algorithm = EllipsoidalNestedSampling(num_live_points = 1_000, dlogz = 0.1)
 result = run_sampler(problem; sampler = algorithm, seed = 1)
@@ -205,13 +205,13 @@ result.evidence.log_evidence  # -5.485 ± 0.056
 result.native                 # the evaluated measure that BAT returned
 ```
 
-`Bilby.bat_prior` builds the prior of the sampled parameters with `distprod`,
+`GWBayes.bat_prior` builds the prior of the sampled parameters with `distprod`,
 and a `ConditionalPrior` with `distbind`. Fixed parameters stay out of it, and
-`Bilby.bat_posterior` adds them back before the likelihood runs. BAT's
+`GWBayes.bat_posterior` adds them back before the likelihood runs. BAT's
 `distbind` takes one conditional level, so every conditional prior may depend
 only on parameters with unconditional priors, which then come first in the
-BAT prior. NestedSamplers samples deeper chains with Bilby's own transform.
-BAT's transform from the unit cube gives the same points as Bilby's for the
+BAT prior. NestedSamplers samples deeper chains with GWBayes's own transform.
+BAT's transform from the unit cube gives the same points as GWBayes's for the
 tested priors, except that it breaks the Dirichlet stick from the other end,
 which mirrors those coordinates.
 
@@ -220,7 +220,7 @@ experimental and which needs NestedSamplers loaded. All settings belong to the
 algorithm. The result has the same layout as a NestedSamplers result and the
 same correction for `-Inf` starting points. BAT prints its progress and
 evaluates every sample a second time. Sample with any other BAT algorithm
-through BAT itself, as `bat_sample(Bilby.bat_posterior(problem), algorithm)`.
+through BAT itself, as `bat_sample(GWBayes.bat_posterior(problem), algorithm)`.
 
 ## Result files
 
@@ -228,7 +228,7 @@ through BAT itself, as `bat_sample(Bilby.bat_posterior(problem), algorithm)`.
 [HDF5](https://github.com/JuliaIO/HDF5.jl) is loaded.
 
 ```julia
-using Bilby, HDF5
+using GWBayes, HDF5
 
 result = add_derived(result; total = θ -> θ.slope + θ.intercept)
 save_result("run.h5", result)
@@ -247,7 +247,7 @@ generator before the run. A fixed parameter is stored once. Evidence fields
 that are `missing` are left out. The backend's own object, `result.native`,
 is not stored.
 
-The file follows schema version 1 of the format `bilby.jl/result` and carries
+The file follows schema version 1 of the format `gwbayes.jl/result` and carries
 a SHA-256 checksum of its names, types, shapes and values. `load_result`
 verifies the checksum and refuses a file of another format or of a later
 schema version. Arrays are stored with one sample per row, as h5py reports
@@ -257,7 +257,7 @@ replaces an existing file only with `overwrite = true`.
 Metadata must be plain data: numbers, strings, symbols, arrays, tuples, named
 tuples and dictionaries with text keys. A sampler setting that is not plain
 data, such as a function, is stored as its description and loads as a
-`Bilby.Opaque`.
+`GWBayes.Opaque`.
 
 `read_python_result` reads a result that Python Bilby saved as JSON or, with
 HDF5 loaded, as HDF5. It reads data only and refuses pickle files.
@@ -272,7 +272,7 @@ those of `fixed_parameter_keys` the fixed ones, and other columns, such as
 converted parameters, derived ones. Nested samples with a `weights` column
 become the weighted samples. With `use_ratio`, Python Bilby stores log
 likelihood ratios, and the reader adds the noise evidence so that the log
-likelihoods are absolute as in every Bilby.jl result. Evidence values of
+likelihoods are absolute as in every GWBayes.jl result. Evidence values of
 `NaN` become `missing`. The sampler settings, and the Bilby version, labels,
 injection parameters, priors and `meta_data` in the metadata, are kept as
 nested data. The reader is tested on result files of dynesty runs from Bilby
@@ -284,21 +284,21 @@ A nested sampling run with NestedSamplers can write its state to a file and
 continue from it after an interruption.
 
 ```julia
-using Bilby, HDF5, NestedSamplers
+using GWBayes, HDF5, NestedSamplers
 
 result = run_sampler(problem; sampler, seed = 1, dlogz = 0.1, checkpoint = "run.checkpoint.h5")
 ```
 
 The run writes a checkpoint every ten minutes. When the same call runs again
 after an interruption, it continues from the file. The file is removed when
-the run completes. `Bilby.CheckpointPlan(path; seconds, iterations, resume,
+the run completes. `GWBayes.CheckpointPlan(path; seconds, iterations, resume,
 keep, callback)` sets the interval in seconds or in iterations, starts anew
 with `resume = false`, keeps the file with `keep = true`, and calls
 `callback(path, iteration)` after each checkpoint.
 
 A checkpoint holds the live points, the points that left the live set, the
 bounds, the proposal scale, the evidence sums and the state of the generator.
-It follows schema version 1 of the format `bilby.jl/checkpoint` with a
+It follows schema version 1 of the format `gwbayes.jl/checkpoint` with a
 checksum, and each write replaces the file in one move. A run needs a seed,
 or a `Random.Xoshiro` generator, so that its generator state can be stored.
 
@@ -321,7 +321,7 @@ The core supports Julia 1.x starting at 1.10. Run these commands from the
 repository root to load the package and run its tests.
 
 ```sh
-rtk julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(); using Bilby'
+rtk julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(); using GWBayes'
 rtk julia --startup-file=no --project=. -e 'using Pkg; Pkg.test()'
 ```
 
@@ -345,7 +345,7 @@ extensions with Turing 0.49.0, NestedSamplers 0.9.0, BAT 5.2.2 and HDF5 0.17.4
 from the generic integration environment.
 
 The core tests verify checked-in fixtures from two Python Bilby revisions
-using Julia alone, and compare the Bilby.jl densities with them. See the
+using Julia alone, and compare the GWBayes.jl densities with them. See the
 [Python reference harness](validation/python/README.md) to regenerate the
 fixtures or check their hashes.
 
@@ -353,5 +353,5 @@ The [generic integration environment](test/environments/README.md) pins
 Turing, BAT, NestedSamplers, and HDF5 separately from the core, and runs the
 sampler, result file and checkpoint tests.
 
-See the [implementation plan](.omo/plans/bilby-jl-implementation.md) for the
+See the [implementation plan](.omo/plans/gwbayes-jl-implementation.md) for the
 ordered work packages, reference revisions, and acceptance tests.

@@ -2,7 +2,7 @@
 # Python object is rebuilt and no code from the file runs.
 
 """
-    Bilby.read_python_document(format, path) -> Dict{String, Any}
+    GWBayes.read_python_document(format, path) -> Dict{String, Any}
 
 Read the contents of a Python Bilby result file as nested dictionaries. The
 core reads `Val(:json)`, and the HDF5 extension reads `Val(:hdf5)`.
@@ -217,13 +217,13 @@ loaded, as HDF5 (`.h5`, `.hdf5`). Only data is read. Pickle files are refused.
   parameters are filled in, and derived columns are left out.
 - With `use_ratio`, Python Bilby stores log likelihood ratios. The noise
   evidence is added so that the stored log likelihoods are absolute, as in
-  every Bilby.jl result, and the provenance records `likelihood_ratio`.
+  every GWBayes.jl result, and the provenance records `likelihood_ratio`.
 - Evidence values that are `NaN` or `None` become `missing`.
 - The provenance holds the sampler, the label, the sampler settings, the
   number of likelihood evaluations and the sampling time in seconds. Its
   metadata holds the Bilby version, `outdir`, the parameter labels, the
   information gain, the injection parameters, the priors and `meta_data` as
-  nested dictionaries. Its Julia and Bilby versions are those of the reader.
+  nested dictionaries. Its Julia and GWBayes versions are those of the reader.
 
 The result can be stored with [`save_result`](@ref).
 """

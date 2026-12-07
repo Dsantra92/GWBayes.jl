@@ -85,7 +85,7 @@ function Base.show(io::IO, evidence::Evidence)
 end
 
 """
-    Bilby.normalize_log_weights(log_weights) -> (; log_weight, log_total)
+    GWBayes.normalize_log_weights(log_weights) -> (; log_weight, log_total)
 
 Normalize log weights so that the weights sum to one. `log_total` is the log
 of the original sum.
@@ -104,7 +104,7 @@ function normalize_log_weights(log_weights::AbstractVector{<:Real})
 end
 
 """
-    Bilby.rejection_resample(rng, log_weights) -> Vector{Int}
+    GWBayes.rejection_resample(rng, log_weights) -> Vector{Int}
 
 Rows of weighted samples that form equally weighted draws. Each row is kept
 with a probability proportional to its weight, and the heaviest row is always
@@ -258,10 +258,10 @@ function Base.show(io::IO, samples::Samples)
     print(io, ")")
 end
 
-const BILBY_VERSION = something(pkgversion(@__MODULE__), v"0.0.0")
+const GWBAYES_VERSION = something(pkgversion(@__MODULE__), v"0.0.0")
 
 """
-    Bilby.Provenance(; sampler, kwargs...)
+    GWBayes.Provenance(; sampler, kwargs...)
 
 How a result was produced.
 
@@ -275,7 +275,7 @@ How a result was produced.
   against the noise reference. Stored log likelihoods are absolute either way.
 - `likelihood_evaluations` and `sampling_time` in seconds are `missing` when
   unknown.
-- `julia_version` and `bilby_version` identify the software.
+- `julia_version` and `gwbayes_version` identify the software.
 """
 Base.@kwdef struct Provenance
     sampler::String
@@ -289,7 +289,7 @@ Base.@kwdef struct Provenance
     likelihood_evaluations::Union{Missing, Int} = missing
     sampling_time::Union{Missing, Float64} = missing
     julia_version::VersionNumber = VERSION
-    bilby_version::VersionNumber = BILBY_VERSION
+    gwbayes_version::VersionNumber = GWBAYES_VERSION
 end
 
 """
@@ -309,7 +309,7 @@ The outcome of a sampler run, as returned by [`run_sampler`](@ref).
   as [`add_derived`](@ref) adds them. The weighted samples may leave derived
   columns out.
 - `native` is the backend's own chain or state object, kept in memory.
-- `provenance` is a [`Bilby.Provenance`](@ref).
+- `provenance` is a [`GWBayes.Provenance`](@ref).
 """
 struct SamplingResult{P <: Samples, W <: Union{Nothing, Samples}, N}
     posterior::P

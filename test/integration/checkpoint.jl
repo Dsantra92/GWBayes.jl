@@ -27,16 +27,16 @@ sample_case(case; kwargs...) =
 # Run the case until the first checkpoint from `stop` on, and leave that checkpoint in `path`.
 function interrupt_case(case, path; stop = case.stop)
     callback = (file, iteration) -> iteration >= stop && throw(Interruption())
-    plan = Bilby.CheckpointPlan(path; iterations = case.interval, seconds = Inf, callback)
+    plan = GWBayes.CheckpointPlan(path; iterations = case.interval, seconds = Inf, callback)
     @test_throws Interruption sample_case(case; checkpoint = plan)
     return path
 end
 
 # Read a checkpoint file as a document, change it, and write it with a valid checksum.
 function rewrite_checkpoint(edit!, source, target)
-    document = Bilby.read_document(Val(:hdf5), source)
+    document = GWBayes.read_document(Val(:hdf5), source)
     edit!(document)
-    Bilby.write_document(Val(:hdf5), target, resign!(document))
+    GWBayes.write_document(Val(:hdf5), target, resign!(document))
     return target
 end
 
@@ -50,8 +50,8 @@ function refusal_message(f)
     end
 end
 
-state_entry(checkpoint, name) = Bilby._optional_child(checkpoint.state, name)
-state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, name, Any, "the state")
+state_entry(checkpoint, name) = GWBayes._optional_child(checkpoint.state, name)
+state_attribute(checkpoint, name) = GWBayes._optional_attribute(checkpoint.state, name, Any, "the state")
 
 @testset "Checkpoints ($SUITE)" begin
     @test capabilities(Nested(2, 50)).state_export
@@ -64,7 +64,7 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
         @testset "a run with checkpoints is the plain run" begin
             path = joinpath(directory, "whole.h5")
             written = Int[]
-            plan = Bilby.CheckpointPlan(
+            plan = GWBayes.CheckpointPlan(
                 path; iterations = case.interval, seconds = Inf,
                 callback = (file, iteration) -> (@test file == path && isfile(file); push!(written, iteration)),
             )
@@ -75,10 +75,10 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             @test written == collect((case.interval + 1):case.interval:(rows - 200))
             @test !ispath(path) && isempty(readdir(directory))
 
-            kept = sample_case(case; checkpoint = Bilby.CheckpointPlan(path; iterations = case.interval, seconds = Inf, keep = true))
+            kept = sample_case(case; checkpoint = GWBayes.CheckpointPlan(path; iterations = case.interval, seconds = Inf, keep = true))
             @test same_run(kept, baseline)
             @test readdir(directory) == ["whole.h5"]
-            last_checkpoint = Bilby.load_checkpoint(path)
+            last_checkpoint = GWBayes.load_checkpoint(path)
             @test last_checkpoint.iteration == last(written)
             # A repeated run continues from the checkpoint that was kept and ends in the same result.
             evaluated = Ref(0)
@@ -92,11 +92,11 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
 
             # Checkpoints by time: with no waiting time, one after every iteration.
             written = Int[]
-            every = Bilby.CheckpointPlan(path; seconds = 0, callback = (file, iteration) -> push!(written, iteration))
+            every = GWBayes.CheckpointPlan(path; seconds = 0, callback = (file, iteration) -> push!(written, iteration))
             short = sample_case(case; checkpoint = every, maxiter = 40)
             @test written == collect(2:40) && length(short.weighted) == 240
             written = Int[]
-            never = Bilby.CheckpointPlan(path; seconds = Inf, callback = (file, iteration) -> push!(written, iteration))
+            never = GWBayes.CheckpointPlan(path; seconds = Inf, callback = (file, iteration) -> push!(written, iteration))
             @test same_run(sample_case(case; checkpoint = never), baseline)
             @test isempty(written) && !ispath(path)
         end
@@ -104,17 +104,17 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
         @testset "interrupted and continued" begin
             path = interrupt_case(case, joinpath(directory, "interrupted.h5"))
             @test readdir(directory) == ["interrupted.h5"]
-            saved = Bilby.load_checkpoint(path)
+            saved = GWBayes.load_checkpoint(path)
             @test saved.iteration == case.stop + 1 < rows - 200
             @test saved.backend == "NestedSamplers.Nested" && saved.backend_version == pkgversion(NestedSamplers)
-            @test saved.julia_version == VERSION && saved.bilby_version == Bilby.BILBY_VERSION
+            @test saved.julia_version == VERSION && saved.gwbayes_version == GWBayes.GWBAYES_VERSION
             @test saved.initial_rng == Random.Xoshiro(case.seed) && saved.rng != saved.initial_rng
             @test saved.sampler.nactive == 200 && saved.sampler.proposal == "NestedSamplers.Proposals.RWalk"
             @test saved.sampler.proposal_settings === (ratio = 0.5, walks = 25)
             @test 0 < saved.likelihood_evaluations < baseline.provenance.likelihood_evaluations
             @test saved.sampling_time > 0
             # The checkpoint holds the bounds and the adapted proposal scale of the run.
-            @test Bilby._attribute(state_entry(saved, "bound"), "type", String, "the bound") == "MultiEllipsoid"
+            @test GWBayes._attribute(state_entry(saved, "bound"), "type", String, "the bound") == "MultiEllipsoid"
             @test state_attribute(saved, "has_bounds") === true
             @test 0 < state_attribute(saved, "proposal_scale") < 1
             @test size(state_entry(saved, "live_u").value) == (2, 200)
@@ -132,12 +132,12 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
 
             # A run that is interrupted twice
             write(path, bytes)
-            later = Bilby.CheckpointPlan(
+            later = GWBayes.CheckpointPlan(
                 path; iterations = 150, seconds = Inf,
                 callback = (file, iteration) -> iteration >= 1200 && throw(Interruption()),
             )
             @test_throws Interruption sample_case(case; checkpoint = later)
-            second = Bilby.load_checkpoint(path)
+            second = GWBayes.load_checkpoint(path)
             @test second.iteration == saved.iteration + 300 && second.initial_rng == saved.initial_rng
             @test second.sampling_time >= saved.sampling_time
             @test same_run(sample_case(case; checkpoint = path), baseline)
@@ -152,7 +152,7 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             # Without resume the run starts anew and replaces the checkpoint.
             write(path, bytes)
             fresh = Int[]
-            anew = Bilby.CheckpointPlan(
+            anew = GWBayes.CheckpointPlan(
                 path; iterations = case.interval, seconds = Inf, resume = false,
                 callback = (file, iteration) -> push!(fresh, iteration),
             )
@@ -160,7 +160,7 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             @test first(fresh) == case.interval + 1 && !ispath(path)
             # A run that writes no checkpoint leaves a file at the path alone.
             write(path, bytes)
-            untouched = Bilby.CheckpointPlan(path; seconds = Inf, resume = false)
+            untouched = GWBayes.CheckpointPlan(path; seconds = Inf, resume = false)
             @test same_run(sample_case(case; checkpoint = untouched), baseline)
             @test read(path) == bytes
             rm(path)
@@ -184,14 +184,14 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             for (name, variant) in variants
                 expected = sample_case(variant)
                 path = interrupt_case(variant, joinpath(directory, "variant.h5"))
-                saved = Bilby.load_checkpoint(path)
+                saved = GWBayes.load_checkpoint(path)
                 bound = state_entry(saved, "bound")
                 if name == "two modes"
                     # The live points of both modes are bounded by an ellipsoid each.
-                    @test Bilby._attribute(bound, "type", String, "the bound") == "MultiEllipsoid"
-                    @test Bilby._attribute(bound, "count", Integer, "the bound") >= 2
+                    @test GWBayes._attribute(bound, "type", String, "the bound") == "MultiEllipsoid"
+                    @test GWBayes._attribute(bound, "count", Integer, "the bound") >= 2
                 elseif name == "one ellipsoid and slices"
-                    @test Bilby._attribute(bound, "type", String, "the bound") == "Ellipsoid"
+                    @test GWBayes._attribute(bound, "type", String, "the bound") == "Ellipsoid"
                 end
                 @test same_run(sample_case(variant; checkpoint = path), expected)
                 @test !ispath(path)
@@ -215,7 +215,7 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             @test !success(interrupted)
             Sys.iswindows() || @test interrupted.termsignal == 9
             @test readdir(folder) == ["run.checkpoint.h5"]
-            saved = Bilby.load_checkpoint(path)
+            saved = GWBayes.load_checkpoint(path)
             @test saved.iteration == case.stop + 1
             @test saved.initial_rng == Random.Xoshiro(case.seed)
             @test state_entry(saved, "dead_logl").value == baseline.weighted.log_likelihood[1:saved.iteration]
@@ -307,34 +307,34 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
             @test refusal(; thinning = 2) ==
                 "a run with a checkpoint takes the settings dlogz, maxiter, maxcall, maxlogl, progress, found thinning"
             @test refusal(; chain_type = Array) ==
-                "chain_type cannot be set, because Bilby reads the steps and final live points of the run"
+                "chain_type cannot be set, because GWBayes reads the steps and final live points of the run"
 
             # Other files, formats, versions and backends
             save_result(path, baseline; overwrite = true)
-            @test_throws "$path is not a file of the format bilby.jl/checkpoint, but of bilby.jl/result" sample_case(case; checkpoint = path)
-            @test_throws "$good is not a file of the format bilby.jl/result, but of bilby.jl/checkpoint" load_result(good)
+            @test_throws "$path is not a file of the format gwbayes.jl/checkpoint, but of gwbayes.jl/result" sample_case(case; checkpoint = path)
+            @test_throws "$good is not a file of the format gwbayes.jl/result, but of gwbayes.jl/checkpoint" load_result(good)
             h5open(file -> (file["values"] = [1.0]), path, "w")
-            @test_throws "$path is not a file of the format bilby.jl/checkpoint" sample_case(case; checkpoint = path)
+            @test_throws "$path is not a file of the format gwbayes.jl/checkpoint" sample_case(case; checkpoint = path)
             write(path, bytes)
             h5open(path, "r+") do file
                 HDF5.delete_attribute(file, "schema_version")
                 attributes(file)["schema_version"] = 2
             end
-            @test_throws "$path has schema version 2, and this version of Bilby reads versions 1 to 1" sample_case(case; checkpoint = path)
+            @test_throws "$path has schema version 2, and this version of GWBayes reads versions 1 to 1" sample_case(case; checkpoint = path)
             @test refusal(; edit! = document -> set_attribute!(document, "backend_version", "0.8.0")) ==
                 "the checkpoint $path holds the sampler state of version 0.8.0, and version $(pkgversion(NestedSamplers)) is loaded. " *
                 "Resume with the version that wrote the checkpoint"
             @test refusal(; edit! = document -> set_attribute!(document, "backend", "Other.Sampler")) ==
                 "the checkpoint $path was written by Other.Sampler and cannot continue a run of NestedSamplers.Nested"
-            @test refusal(; edit! = document -> set_child!(entry(document, "rng"), "current", Bilby.StoredData(UInt64[1, 2, 3]))) ==
+            @test refusal(; edit! = document -> set_child!(entry(document, "rng"), "current", GWBayes.StoredData(UInt64[1, 2, 3]))) ==
                 "the generator state of $path cannot be restored by Julia $VERSION. Resume with Julia $VERSION, which wrote the checkpoint"
             @test refusal(; edit! = document -> set_attribute!(entry(document, "rng"), "type", "Random.MersenneTwister")) ==
                 "$path holds the state of a Random.MersenneTwister generator, which is not supported"
 
             # A sampler state of another shape than the sampler
-            @test refusal(; edit! = document -> set_child!(entry(document, "state"), "live_u", Bilby.StoredData(zeros(2, 199)))) ==
+            @test refusal(; edit! = document -> set_child!(entry(document, "state"), "live_u", GWBayes.StoredData(zeros(2, 199)))) ==
                 "the entry live_u of the sampler state of $path is not a Float64 array of size (2, 200)"
-            @test refusal(; edit! = document -> set_child!(entry(document, "state"), "dead_logl", Bilby.StoredData(zeros(3)))) ==
+            @test refusal(; edit! = document -> set_child!(entry(document, "state"), "dead_logl", GWBayes.StoredData(zeros(3)))) ==
                 "the entry dead_logl of the sampler state of $path is not a Float64 array of size ($(case.stop + 1),)"
             @test refusal(; edit! = document -> set_child!(entry(document, "state"), "live_logl", nothing)) ==
                 "the sampler state of $path has no entry live_logl"
@@ -342,7 +342,7 @@ state_attribute(checkpoint, name) = Bilby._optional_attribute(checkpoint.state, 
                 "the sampler state of $path has no attribute logz"
             @test refusal(; edit! = document -> set_attribute!(entry(document, "state", "bound"), "type", "Cube")) ==
                 "the bound of $path has the unknown type \"Cube\""
-            @test refusal(; edit! = document -> set_child!(entry(document, "state", "bound", "1"), "A", Bilby.StoredData(zeros(3, 3)))) ==
+            @test refusal(; edit! = document -> set_child!(entry(document, "state", "bound", "1"), "A", GWBayes.StoredData(zeros(3, 3)))) ==
                 "the entry A of the bound of $path is not a Float64 array of size (2, 2)"
             @test refusal(; edit! = document -> set_child!(document, "problem", nothing)) == "$path has no entry problem"
 

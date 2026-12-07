@@ -1,5 +1,5 @@
 @testset "JSON reader" begin
-    parse = Bilby.parse_json
+    parse = GWBayes.parse_json
 
     @testset "values" begin
         @test parse("null") === nothing

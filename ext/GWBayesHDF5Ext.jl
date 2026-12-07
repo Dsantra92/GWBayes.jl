@@ -1,11 +1,11 @@
-module BilbyHDF5Ext
+module GWBayesHDF5Ext
 
-using Bilby: Bilby, StoredData, StoredGroup
+using GWBayes: GWBayes, StoredData, StoredGroup
 using HDF5: HDF5, attributes, create_group, h5open
 
 # Stored documents
 
-function Bilby.write_document(::Val{:hdf5}, path::AbstractString, document::StoredGroup)
+function GWBayes.write_document(::Val{:hdf5}, path::AbstractString, document::StoredGroup)
     h5open(file -> _write_group!(file, document), path, "w")
     return nothing
 end
@@ -40,7 +40,7 @@ function _write_attributes!(object, values)
     return nothing
 end
 
-function Bilby.read_document(::Val{:hdf5}, path::AbstractString)
+function GWBayes.read_document(::Val{:hdf5}, path::AbstractString)
     return _open(file -> _read_group(file, path), path)
 end
 
@@ -91,13 +91,13 @@ end
 
 # Python Bilby result files
 
-function Bilby.read_python_document(::Val{:hdf5}, path::AbstractString)
+function GWBayes.read_python_document(::Val{:hdf5}, path::AbstractString)
     return _open(path) do file
         if haskey(attributes(file), "format")
             format = read(attributes(file)["format"])
             throw(ArgumentError(
                 "$path is a file of the format $format and not a Python Bilby result. " *
-                "A result that Bilby.jl saved is read with load_result",
+                "A result that GWBayes.jl saved is read with load_result",
             ))
         end
         _read_python_group(file)
@@ -135,11 +135,11 @@ function _is_python_bool(dataset)
     end
 end
 
-_stored_value(value::Union{Bilby.StoredNumber, String}, location, path) = value
+_stored_value(value::Union{GWBayes.StoredNumber, String}, location, path) = value
 _stored_value(value::Array{String}, location, path) = value
-_stored_value(value::Array{<:Bilby.StoredNumber}, location, path) = value
+_stored_value(value::Array{<:GWBayes.StoredNumber}, location, path) = value
 function _stored_value(value, location, path)
-    throw(ArgumentError("$location of $path has the type $(typeof(value)), which a Bilby document does not hold"))
+    throw(ArgumentError("$location of $path has the type $(typeof(value)), which a GWBayes document does not hold"))
 end
 
 end

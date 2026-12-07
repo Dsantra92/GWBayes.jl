@@ -10,12 +10,12 @@ check_bat(name, problem, log_evidence, monitors) =
     check_nested_case(seed -> sample_bat(problem; seed), "BAT: $name", log_evidence, monitors)
 
 # BAT's transform from the unit cube to the sampled parameters of a prior.
-bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, Bilby.bat_prior(prior)))
+bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, GWBayes.bat_prior(prior)))
 
 @testset "BAT workflow ($SUITE)" begin
-    extension = Base.get_extension(Bilby, :BilbyBATExt)
+    extension = Base.get_extension(GWBayes, :GWBayesBATExt)
     @test extension isa Module
-    @test isempty(Test.detect_ambiguities(Bilby, extension))
+    @test isempty(Test.detect_ambiguities(GWBayes, extension))
     data = regression_fixture()
     fixed_noise = fixed_noise_problem(data)
     rng = Xoshiro(20261341)
@@ -28,10 +28,10 @@ bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, Bilby
             w = Dirichlet([1.5, 2.0, 0.7]), k = 2.5, label = "fixed",
         )
         sampled = (:slope, :scale, :rate, :ab, :pair, :w)
-        bat = Bilby.bat_prior(prior)
+        bat = GWBayes.bat_prior(prior)
         # Fixed parameters, numeric or not, stay out of the BAT prior.
         @test keys(rand(rng, bat)) == sampled_names(prior) == sampled
-        @test Bilby.bat_prior(BayesianProblem(θ -> 0.0, prior)) == bat
+        @test GWBayes.bat_prior(BayesianProblem(θ -> 0.0, prior)) == bat
         transform = bat_cube_transform(prior)
         @test cube_dimension(prior) == 9
         for _ in 1:25
@@ -48,7 +48,7 @@ bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, Bilby
         conditional = ConditionalPrior(
             x = Uniform(0, 1), k = 2.0, y = θ -> Uniform(0, θ.x), z = Normal(0, 1), w = θ -> Normal(θ.z, θ.k),
         )
-        bat = Bilby.bat_prior(conditional)
+        bat = GWBayes.bat_prior(conditional)
         # The unconditional parameters come first in the BAT prior.
         @test keys(rand(rng, bat)) == (:x, :z, :y, :w)
         transform = bat_cube_transform(conditional)
@@ -60,27 +60,27 @@ bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, Bilby
             @test logpdf(bat, point) ≈ log_prior(conditional, core)
         end
         # A conditional prior that depends on fixed parameters only is unconditional for BAT.
-        scaled = Bilby.bat_prior(ConditionalPrior(k = 2.0, y = θ -> Uniform(0, θ.k)))
+        scaled = GWBayes.bat_prior(ConditionalPrior(k = 2.0, y = θ -> Uniform(0, θ.k)))
         @test logpdf(scaled, (y = 1.5,)) ≈ -log(2)
 
         # BAT has one conditional level. The core transform has no such limit.
         three = ConditionalPrior(x = Uniform(0, 1), y = θ -> Uniform(0, θ.x), z = θ -> Normal(θ.y, 1))
-        @test_throws r"BAT's distbind takes one conditional level" Bilby.bat_prior(three)
+        @test_throws r"BAT's distbind takes one conditional level" GWBayes.bat_prior(three)
         @test from_unit_cube(three, [0.5, 0.5, 0.5]) == (x = 0.5, y = 0.25, z = 0.25)
         box = (x = Uniform(0, 1), y = Uniform(0, 1))
         constrained = ConstrainedPrior(box, θ -> θ.x < 0.5; acceptance = 0.5)
-        @test_throws r"constrained prior is a mask that has no BAT form" Bilby.bat_prior(constrained)
-        @test_throws r"no sampled parameters" Bilby.bat_prior(IndependentPrior(k = 1.0))
+        @test_throws r"constrained prior is a mask that has no BAT form" GWBayes.bat_prior(constrained)
+        @test_throws r"no sampled parameters" GWBayes.bat_prior(IndependentPrior(k = 1.0))
     end
 
     @testset "posterior measure" begin
-        posterior = Bilby.bat_posterior(fixed_noise)
+        posterior = GWBayes.bat_posterior(fixed_noise)
         for _ in 1:10
             θ = rand(rng, fixed_noise.prior)
             point = NamedTuple{sampled_names(fixed_noise)}(θ)
             @test BAT.DensityInterface.logdensityof(posterior, point) ≈ log_joint(fixed_noise, θ)
         end
-        broken = Bilby.bat_posterior(BayesianProblem(θ -> NaN, (x = Uniform(0, 1),)))
+        broken = GWBayes.bat_posterior(BayesianProblem(θ -> NaN, (x = Uniform(0, 1),)))
         @test_throws r"log likelihood is NaN at \(x = 0.5,\)" BAT.DensityInterface.logdensityof(broken, (x = 0.5,))
     end
 
@@ -154,8 +154,8 @@ bat_cube_transform(prior) = BAT.inverse(BAT.DistributionTransform(Uniform, Bilby
         sample(; settings...) = quiet(() -> run_sampler(problem; sampler = algorithm, settings...))
         result = sample(seed = 31, label = "bat", require = (:evidence, :evidence_error, :weighted_samples))
         posterior, weighted = result.posterior, result.weighted
-        @test Bilby.Tables.schema(weighted).names == (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :log_weight)
-        @test Bilby.Tables.schema(posterior).names ==
+        @test GWBayes.Tables.schema(weighted).names == (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :log_weight)
+        @test GWBayes.Tables.schema(posterior).names ==
               (:slope, :intercept, :sigma, :log_likelihood, :log_prior, :chain, :iteration)
         @test all(==(data.sigma), weighted.parameters.sigma)
         @test sum(exp, weighted.log_weight) ≈ 1

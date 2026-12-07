@@ -24,5 +24,5 @@ jobs:
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: ${{ matrix.julia }}
-      - name: Load and test Bilby
-        run: julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(); using Bilby; Pkg.test()'
+      - name: Load and test GWBayes
+        run: julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(); using GWBayes; Pkg.test()'

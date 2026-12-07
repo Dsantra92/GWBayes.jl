@@ -2,14 +2,14 @@
 # and arrays with a schema version and a checksum, and a storage extension
 # writes the document to a file format.
 
-const RESULT_FORMAT = "bilby.jl/result"
+const RESULT_FORMAT = "gwbayes.jl/result"
 const RESULT_SCHEMA_VERSION = 1
 
 """
-    Bilby.StoredGroup(attributes, children)
+    GWBayes.StoredGroup(attributes, children)
 
 A group of a stored document. `attributes` holds small named values, and
-`children` holds named groups and [`Bilby.StoredData`](@ref) values.
+`children` holds named groups and [`GWBayes.StoredData`](@ref) values.
 """
 struct StoredGroup
     attributes::Vector{Pair{String, Any}}
@@ -20,7 +20,7 @@ StoredGroup() = StoredGroup(Pair{String, Any}[], Pair{String, Any}[])
 StoredGroup(attributes::Pair...) = StoredGroup(Pair{String, Any}[attributes...], Pair{String, Any}[])
 
 """
-    Bilby.StoredData(value, attributes)
+    GWBayes.StoredData(value, attributes)
 
 A value of a stored document with its attributes. The value is a number, a
 string, or an array of numbers or strings.
@@ -42,7 +42,7 @@ _is_stored_array(value::AbstractArray{<:AbstractString}) = true
 _is_stored_array(value::AbstractArray{T}) where {T <: StoredNumber} = isconcretetype(T)
 
 """
-    Bilby.Opaque(type, text)
+    GWBayes.Opaque(type, text)
 
 A sampler setting that a result file could only describe. `type` names the
 type of the original value and `text` is how it printed.
@@ -55,8 +55,8 @@ end
 Base.show(io::IO, value::Opaque) = print(io, "Opaque(", value.type, ": ", value.text, ")")
 
 """
-    Bilby.write_document(format, path, document::Bilby.StoredGroup)
-    Bilby.read_document(format, path) -> Bilby.StoredGroup
+    GWBayes.write_document(format, path, document::GWBayes.StoredGroup)
+    GWBayes.read_document(format, path) -> GWBayes.StoredGroup
 
 Write a stored document to a file and read it back. A storage extension
 defines both for its format, such as `Val(:hdf5)`. Reading returns every value
@@ -339,7 +339,7 @@ function _provenance_group(provenance::Provenance)
         "label" => provenance.label,
         "likelihood_ratio" => provenance.likelihood_ratio,
         "julia_version" => string(provenance.julia_version),
-        "bilby_version" => string(provenance.bilby_version),
+        "gwbayes_version" => string(provenance.gwbayes_version),
     )
     for field in (:rng_type, :likelihood_evaluations, :sampling_time)
         value = getfield(provenance, field)
@@ -382,7 +382,7 @@ function _loaded_provenance(group::StoredGroup)
         likelihood_evaluations = _optional_attribute(group, "likelihood_evaluations", Integer, location),
         sampling_time = _optional_attribute(group, "sampling_time", Real, location),
         julia_version = VersionNumber(_attribute(group, "julia_version", String, location)),
-        bilby_version = VersionNumber(_attribute(group, "bilby_version", String, location)),
+        gwbayes_version = VersionNumber(_attribute(group, "gwbayes_version", String, location)),
     )
 end
 
@@ -489,7 +489,7 @@ function _check_document(root::StoredGroup, format::String, version::Int, source
     ))
     stored = _attribute(root, "schema_version", Integer, source)
     1 <= stored <= version || throw(ArgumentError(
-        "$source has schema version $stored, and this version of Bilby reads versions 1 to $version",
+        "$source has schema version $stored, and this version of GWBayes reads versions 1 to $version",
     ))
     _attribute(root, "checksum", String, source) == _document_checksum(root) || throw(ArgumentError(
         "the contents of $source do not match its checksum. The file is corrupted or was changed after it was written",
@@ -527,7 +527,7 @@ function _storage_format(path::AbstractString, kind = "result")
 end
 
 function _require_storage(::Val{:hdf5}, path)
-    Base.get_extension(@__MODULE__, :BilbyHDF5Ext) === nothing && throw(ArgumentError(
+    Base.get_extension(@__MODULE__, :GWBayesHDF5Ext) === nothing && throw(ArgumentError(
         "reading and writing $path needs the HDF5 package. Load it with `using HDF5`",
     ))
     return nothing
@@ -564,7 +564,7 @@ parameter roles and the provenance, under schema version
 $RESULT_SCHEMA_VERSION with a checksum of its contents.
 
 The native object of the backend is not stored. Sampler settings that are not
-plain data are stored as a description and load as [`Bilby.Opaque`](@ref).
+plain data are stored as a description and load as [`GWBayes.Opaque`](@ref).
 Metadata must be plain data: numbers, strings, symbols, arrays, tuples, named
 tuples and dictionaries with text keys. The state of a `Random.Xoshiro`
 generator is stored, so that the run can be repeated.
@@ -585,7 +585,7 @@ end
 
 Read a result that [`save_result`](@ref) wrote. The checksum of the contents
 is verified. `native` is `nothing`, and the provenance keeps the versions of
-Julia and Bilby that produced the result.
+Julia and GWBayes that produced the result.
 """
 function load_result(path::AbstractString)
     format = _storage_format(path)

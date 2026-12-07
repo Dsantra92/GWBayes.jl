@@ -10,7 +10,7 @@
 # margins. `--only turing,nested` limits the run to the named test groups, out of
 # turing, nested, bat, gate, storage and checkpoint.
 
-using Bilby
+using GWBayes
 using Test
 
 const GROUPS = ("turing", "nested", "bat", "gate", "storage", "checkpoint")

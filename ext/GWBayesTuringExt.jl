@@ -1,6 +1,6 @@
-module BilbyTuringExt
+module GWBayesTuringExt
 
-using Bilby: Bilby, BayesianProblem, IndependentPrior, SamplerCapabilities, SamplerOutput
+using GWBayes: GWBayes, BayesianProblem, IndependentPrior, SamplerCapabilities, SamplerOutput
 using Distributions: product_distribution
 using Random: AbstractRNG
 using Turing: Turing, @addlogprob!, @model, @varname
@@ -8,31 +8,31 @@ using Turing: Turing, @addlogprob!, @model, @varname
 const DynamicPPL = Turing.DynamicPPL
 const FlexiChains = Turing.FlexiChains
 
-"Turing samplers that Bilby runs."
+"Turing samplers that GWBayes runs."
 const TuringSampler = Union{Turing.NUTS, Turing.MH}
 
-Bilby.capabilities(::Turing.NUTS) = SamplerCapabilities(; requires_gradient = true)
-Bilby.capabilities(::Turing.MH) = SamplerCapabilities()
+GWBayes.capabilities(::Turing.NUTS) = SamplerCapabilities(; requires_gradient = true)
+GWBayes.capabilities(::Turing.MH) = SamplerCapabilities()
 
 # The sampled parameters are one named tuple, so that Turing transforms each
 # entry to unconstrained coordinates and the likelihood receives the complete
 # parameter point in declared order.
 @model function problem_model(likelihood, sampled, fixed, ::Val{names}) where {names}
     θ ~ sampled
-    @addlogprob! Bilby.log_likelihood(likelihood, NamedTuple{names}(merge(θ, fixed)))
+    @addlogprob! GWBayes.log_likelihood(likelihood, NamedTuple{names}(merge(θ, fixed)))
 end
 
-function Bilby.turing_model(problem::BayesianProblem{<:Any, <:IndependentPrior})
+function GWBayes.turing_model(problem::BayesianProblem{<:Any, <:IndependentPrior})
     entries = problem.prior.entries
-    sampled = NamedTuple{Bilby.sampled_names(problem)}(entries)
+    sampled = NamedTuple{GWBayes.sampled_names(problem)}(entries)
     isempty(sampled) && throw(ArgumentError("the problem has no sampled parameters"))
-    fixed = NamedTuple{Bilby.fixed_names(problem)}(entries)
+    fixed = NamedTuple{GWBayes.fixed_names(problem)}(entries)
     return problem_model(
-        problem.likelihood, product_distribution(sampled), fixed, Val(Bilby.parameter_names(problem)),
+        problem.likelihood, product_distribution(sampled), fixed, Val(GWBayes.parameter_names(problem)),
     )
 end
 
-function Bilby.turing_model(problem::BayesianProblem)
+function GWBayes.turing_model(problem::BayesianProblem)
     throw(ArgumentError(
         "the Turing model of a problem needs an IndependentPrior, found a $(nameof(typeof(problem.prior))). " *
         "Sample this prior with a nested sampler, or write the model with Turing and pass it to run_sampler",
@@ -40,20 +40,20 @@ function Bilby.turing_model(problem::BayesianProblem)
 end
 
 """
-    Bilby.run_backend(rng, problem, sampler::Union{Turing.NUTS, Turing.MH}; draws, chains, settings...)
+    GWBayes.run_backend(rng, problem, sampler::Union{Turing.NUTS, Turing.MH}; draws, chains, settings...)
 
-Sample a [`Bilby.BayesianProblem`](@ref) or a Turing model with a Turing
+Sample a [`GWBayes.BayesianProblem`](@ref) or a Turing model with a Turing
 sampler. `draws` is the number of kept iterations per chain and `chains` the
 number of chains, which run one after another. Other settings go to
 `Turing.sample`. The native result is the `FlexiChains` chain.
 """
-function Bilby.run_backend(
+function GWBayes.run_backend(
         rng::AbstractRNG, problem::BayesianProblem, sampler::TuringSampler;
         draws::Integer = 1_000, chains::Integer = 1, settings...,
     )
-    chain = _sample(rng, Bilby.turing_model(problem), sampler, draws, chains; settings...)
+    chain = _sample(rng, GWBayes.turing_model(problem), sampler, draws, chains; settings...)
     points = map(_plain, _column(chain, @varname(θ)))
-    # The log prior is left to Bilby, which evaluates it from the problem.
+    # The log prior is left to GWBayes, which evaluates it from the problem.
     columns = _chain_columns(chain)
     return SamplerOutput(;
         draws = points,
@@ -64,7 +64,7 @@ function Bilby.run_backend(
     )
 end
 
-function Bilby.run_backend(
+function GWBayes.run_backend(
         rng::AbstractRNG, model::DynamicPPL.Model, sampler::TuringSampler;
         draws::Integer = 1_000, chains::Integer = 1, settings...,
     )
@@ -77,7 +77,7 @@ end
 
 function _sample(rng, model, sampler, draws, chains; settings...)
     haskey(settings, :chain_type) &&
-        throw(ArgumentError("chain_type cannot be set, because Bilby reads the native FlexiChains chain"))
+        throw(ArgumentError("chain_type cannot be set, because GWBayes reads the native FlexiChains chain"))
     draws >= 1 && chains >= 1 ||
         throw(ArgumentError("draws and chains must be positive, found draws = $draws and chains = $chains"))
     return Turing.sample(rng, model, sampler, Turing.MCMCSerial(), draws, chains; settings...)

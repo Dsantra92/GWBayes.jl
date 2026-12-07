@@ -1,8 +1,8 @@
 # The run that the checkpoint tests interrupt and continue. The test and the
 # processes that it starts share this definition.
 
-using Bilby
-using Bilby.Distributions
+using GWBayes
+using GWBayes.Distributions
 using LinearAlgebra: I
 using NestedSamplers: NestedSamplers, Nested
 

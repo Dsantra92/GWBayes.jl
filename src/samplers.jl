@@ -71,24 +71,24 @@ end
     capabilities(sampler) -> SamplerCapabilities
 
 The capabilities of a sampler backend. A backend defines a method for its
-sampler type together with [`Bilby.run_backend`](@ref).
+sampler type together with [`GWBayes.run_backend`](@ref).
 """
 function capabilities(sampler)
     throw(ArgumentError(
-        "no Bilby sampler backend is defined for $(typeof(sampler)). Load the package that " *
-        "provides it, or define Bilby.capabilities and Bilby.run_backend for this type",
+        "no GWBayes sampler backend is defined for $(typeof(sampler)). Load the package that " *
+        "provides it, or define GWBayes.capabilities and GWBayes.run_backend for this type",
     ))
 end
 
 """
-    Bilby.SamplerOutput(; draws, kwargs...)
+    GWBayes.SamplerOutput(; draws, kwargs...)
 
-What a backend returns from [`Bilby.run_backend`](@ref). All samples are in
+What a backend returns from [`GWBayes.run_backend`](@ref). All samples are in
 the physical parameters.
 
 - `draws` holds the equally weighted posterior draws, as a matrix with one row
   per draw and one column per coordinate in sample order, or as a vector of
-  parameter points. A backend for a model without a Bilby prior can also
+  parameter points. A backend for a model without a GWBayes prior can also
   return a `NamedTuple` of parameter columns.
 - `log_likelihood` holds the log likelihood of each draw, or `nothing`.
 - `log_prior` holds the log prior density of each draw, or `nothing`. For a
@@ -125,34 +125,34 @@ Base.@kwdef struct SamplerOutput
 end
 
 """
-    Bilby.run_backend(rng, problem, sampler; settings...) -> Bilby.SamplerOutput
+    GWBayes.run_backend(rng, problem, sampler; settings...) -> GWBayes.SamplerOutput
 
 Run a sampler backend on a problem. A backend defines a method for its sampler
 type and draws all randomness from `rng`. [`run_sampler`](@ref) calls it after
 the capability checks and assembles the result.
 
 A backend with the `state_export` capability also takes the keyword
-`checkpoint`, a [`Bilby.CheckpointPlan`](@ref). It writes a
-[`Bilby.Checkpoint`](@ref) with [`Bilby.save_checkpoint`](@ref) as the plan
+`checkpoint`, a [`GWBayes.CheckpointPlan`](@ref). It writes a
+[`GWBayes.Checkpoint`](@ref) with [`GWBayes.save_checkpoint`](@ref) as the plan
 asks, and continues from the file of the plan after
-[`Bilby.check_checkpoint`](@ref) accepts it.
+[`GWBayes.check_checkpoint`](@ref) accepts it.
 """
 function run_backend(rng, problem, sampler; settings...)
     throw(ArgumentError("$(_type_name(sampler)) cannot sample a $(typeof(problem))"))
 end
 
 """
-    Bilby.turing_model(problem::BayesianProblem)
+    GWBayes.turing_model(problem::BayesianProblem)
 
-The Turing model that Bilby samples for a problem. It draws the sampled
+The Turing model that GWBayes samples for a problem. It draws the sampled
 parameters as one named tuple `θ` from the prior and adds the log likelihood
 of the problem. Available once Turing is loaded.
 """
 function turing_model end
 
 """
-    Bilby.bat_prior(prior)
-    Bilby.bat_prior(problem::BayesianProblem)
+    GWBayes.bat_prior(prior)
+    GWBayes.bat_prior(problem::BayesianProblem)
 
 The prior of the sampled parameters as a BAT distribution, built with BAT's
 `distprod` and, for a [`ConditionalPrior`](@ref), `distbind`. Fixed parameters
@@ -166,10 +166,10 @@ ones. A [`ConstrainedPrior`](@ref) has no BAT form.
 function bat_prior end
 
 """
-    Bilby.bat_posterior(problem::BayesianProblem)
+    GWBayes.bat_posterior(problem::BayesianProblem)
 
 The BAT posterior measure of a problem, with the prior of
-[`Bilby.bat_prior`](@ref) and the log likelihood of the problem. Its points
+[`GWBayes.bat_prior`](@ref) and the log likelihood of the problem. Its points
 hold the sampled parameters, and the fixed parameters are added before the
 likelihood is evaluated. Any BAT algorithm can sample it. Available once BAT
 is loaded.
@@ -206,7 +206,7 @@ loaded backend supports, such as a Turing model.
   [`CapabilityError`](@ref) before sampling when the backend lacks one.
 - `label` and `metadata` are stored in the provenance of the result.
 - `checkpoint` is the path of a checkpoint file, or a
-  [`Bilby.CheckpointPlan`](@ref). The backend writes its state to the file
+  [`GWBayes.CheckpointPlan`](@ref). The backend writes its state to the file
   while it runs, and a repeated call with the same problem, sampler and seed
   continues an interrupted run from it. The backend must have the
   `state_export` capability. The checkpoint is not part of the settings that
@@ -252,7 +252,7 @@ function run_sampler(
     output = plan === nothing ? run_backend(generator, problem, sampler; settings...) :
         run_backend(generator, problem, sampler; checkpoint = plan, settings...)
     output isa SamplerOutput ||
-        throw(ArgumentError("$name must return a Bilby.SamplerOutput, found $(typeof(output))"))
+        throw(ArgumentError("$name must return a GWBayes.SamplerOutput, found $(typeof(output))"))
     sampling_time = time() - started + output.earlier_sampling_time
 
     provenance = Provenance(;
@@ -388,7 +388,7 @@ end
 _absolute(::Nothing, offset) = nothing
 _absolute(likelihood_values, offset) = likelihood_values .+ offset
 
-# A problem with a Bilby prior completes fixed parameters and evaluates the
+# A problem with a GWBayes prior completes fixed parameters and evaluates the
 # prior itself. Any other model relies on what its backend returns.
 _parameter_table(problem::BayesianProblem, draws) = Samples(problem.prior, draws)
 _parameter_table(problem, draws) = _model_table(problem, draws)
@@ -423,7 +423,7 @@ function _result_layout(problem, samples::Samples)
     return parameter_names(samples), (), labels
 end
 
-# Coordinate labels of one value of a model without a Bilby prior.
+# Coordinate labels of one value of a model without a GWBayes prior.
 _value_labels!(labels, name, value::AbstractArray) = _push_labels!(labels, name, size(value))
 _value_labels!(labels, name, value) = _push_labels!(labels, name, ())
 function _value_labels!(labels, name, value::NamedTuple)

@@ -8,7 +8,7 @@ These packages are optional and stay outside the core runtime dependencies.
 
 | Package | Version |
 | --- | --- |
-| Bilby | 0.1.0 from this checkout |
+| GWBayes | 0.1.0 from this checkout |
 | BAT | 5.2.2 |
 | HDF5 | 0.17.4 |
 | NestedSamplers | 0.9.0 |
@@ -16,14 +16,14 @@ These packages are optional and stay outside the core runtime dependencies.
 
 From the repository root, run the following commands in a POSIX shell.
 The first command installs the locked dependencies. The second checks that
-the packages load together and prints their versions and Bilby's source path.
+the packages load together and prints their versions and GWBayes's source path.
 
 ```sh
 JULIA_LOAD_PATH=@:@stdlib JULIA_PKG_PRECOMPILE_AUTO=0 \
   rtk julia --startup-file=no --project=. validation/instantiate_env.jl test/environments/generic
 JULIA_LOAD_PATH=@:@stdlib \
   rtk julia --startup-file=no --project=test/environments/generic --compiled-modules=existing -O0 \
-  -e 'import Bilby, Turing, BAT, NestedSamplers, HDF5; @show pathof(Bilby); @show pkgversion.((Turing, BAT, NestedSamplers, HDF5))'
+  -e 'import GWBayes, Turing, BAT, NestedSamplers, HDF5; @show pathof(GWBayes); @show pkgversion.((Turing, BAT, NestedSamplers, HDF5))'
 ```
 
 To repeat the clean install, set `JULIA_DEPOT_PATH` to an empty directory
@@ -74,7 +74,7 @@ the fixed-noise regression comes from the Python Bilby fixtures and the
 others from closed forms or quadrature. The tests also compare one run with
 the same run through NestedSamplers alone.
 
-The BAT tests compare BAT's unit-cube transform and prior density with Bilby's
+The BAT tests compare BAT's unit-cube transform and prior density with GWBayes's
 for independent and conditional priors, and run BAT's nested sampling on five
 of the cases above. The gate tests sample the regression with independent and
 with correlated Gaussian priors through NUTS, NestedSamplers and BAT, and
@@ -118,7 +118,7 @@ after moving the checkout and reusing the same depot. The load check skips
 new precompiled caches and uses minimal optimization.
 
 Full precompilation and both suites of all six groups passed on macOS arm64
-only. Of BAT's samplers only its nested sampling runs through Bilby. A
+only. Of BAT's samplers only its nested sampling runs through GWBayes. A
 checkpoint continues a NestedSamplers run only. The equality of a continued
 run with an uninterrupted one is tested within one version of Julia and
 NestedSamplers on one machine.

@@ -3,11 +3,11 @@
 # working state, the state of the random number generator, and a description
 # of the problem and the sampler that a resumed run must match.
 
-const CHECKPOINT_FORMAT = "bilby.jl/checkpoint"
+const CHECKPOINT_FORMAT = "gwbayes.jl/checkpoint"
 const CHECKPOINT_SCHEMA_VERSION = 1
 
 """
-    Bilby.CheckpointPlan(path; seconds = 600, iterations = nothing, resume = true, keep = false, callback = nothing)
+    GWBayes.CheckpointPlan(path; seconds = 600, iterations = nothing, resume = true, keep = false, callback = nothing)
 
 Where and when a run writes its checkpoint. Pass it, or just the path, as the
 `checkpoint` keyword of [`run_sampler`](@ref).
@@ -45,11 +45,11 @@ _checkpoint_plan(::Nothing) = nothing
 _checkpoint_plan(plan::CheckpointPlan) = plan
 _checkpoint_plan(path::AbstractString) = CheckpointPlan(path)
 function _checkpoint_plan(value)
-    throw(ArgumentError("checkpoint must be a path or a Bilby.CheckpointPlan, found $(typeof(value))"))
+    throw(ArgumentError("checkpoint must be a path or a GWBayes.CheckpointPlan, found $(typeof(value))"))
 end
 
 """
-    Bilby.checkpoint_due(plan, iterations, seconds) -> Bool
+    GWBayes.checkpoint_due(plan, iterations, seconds) -> Bool
 
 Whether a checkpoint is due after `iterations` iterations and `seconds`
 seconds since the last one.
@@ -59,27 +59,27 @@ function checkpoint_due(plan::CheckpointPlan, iterations::Integer, seconds::Real
 end
 
 """
-    Bilby.Checkpoint(; backend, backend_version, problem, sampler, initial_rng, rng, iteration,
+    GWBayes.Checkpoint(; backend, backend_version, problem, sampler, initial_rng, rng, iteration,
         likelihood_evaluations, sampling_time, state)
 
 The state of an interrupted run.
 
 - `backend` names the sampler type and `backend_version` the version of its
   package, whose state layout the checkpoint holds.
-- `problem` is the [`Bilby.problem_fingerprint`](@ref) of the problem.
+- `problem` is the [`GWBayes.problem_fingerprint`](@ref) of the problem.
 - `sampler` holds the configuration of the sampler as a named tuple.
 - `initial_rng` is the generator state at the start of the run and `rng` the
   state at the checkpoint.
 - `iteration`, `likelihood_evaluations` and `sampling_time` in seconds count
   the work up to the checkpoint.
-- `state` is the working state of the backend as a [`Bilby.StoredGroup`](@ref).
-- `julia_version` and `bilby_version` identify the software that wrote it.
+- `state` is the working state of the backend as a [`GWBayes.StoredGroup`](@ref).
+- `julia_version` and `gwbayes_version` identify the software that wrote it.
 """
 Base.@kwdef struct Checkpoint
     backend::String
     backend_version::VersionNumber
     julia_version::VersionNumber = VERSION
-    bilby_version::VersionNumber = BILBY_VERSION
+    gwbayes_version::VersionNumber = GWBAYES_VERSION
     problem::StoredGroup
     sampler::NamedTuple
     initial_rng::Xoshiro
@@ -99,7 +99,7 @@ function _checkpoint_document(checkpoint::Checkpoint)
         "backend" => checkpoint.backend,
         "backend_version" => string(checkpoint.backend_version),
         "julia_version" => string(checkpoint.julia_version),
-        "bilby_version" => string(checkpoint.bilby_version),
+        "gwbayes_version" => string(checkpoint.gwbayes_version),
         "iteration" => checkpoint.iteration,
         "likelihood_evaluations" => checkpoint.likelihood_evaluations,
         "sampling_time" => checkpoint.sampling_time,
@@ -138,7 +138,7 @@ function _document_checkpoint(root::StoredGroup, source)
         backend = _attribute(root, "backend", String, source),
         backend_version = version("backend_version"),
         julia_version,
-        bilby_version = version("bilby_version"),
+        gwbayes_version = version("gwbayes_version"),
         problem = _child(root, "problem", StoredGroup, source),
         sampler,
         initial_rng = _checkpoint_rng(generator, "initial", source, julia_version),
@@ -151,7 +151,7 @@ function _document_checkpoint(root::StoredGroup, source)
 end
 
 """
-    Bilby.save_checkpoint(path, checkpoint::Bilby.Checkpoint) -> path
+    GWBayes.save_checkpoint(path, checkpoint::GWBayes.Checkpoint) -> path
 
 Write a checkpoint under schema version $CHECKPOINT_SCHEMA_VERSION with a
 checksum of its contents, replacing an earlier one. The file is written under
@@ -167,10 +167,10 @@ function save_checkpoint(path::AbstractString, checkpoint::Checkpoint)
 end
 
 """
-    Bilby.load_checkpoint(path) -> Bilby.Checkpoint
+    GWBayes.load_checkpoint(path) -> GWBayes.Checkpoint
 
 Read a checkpoint and verify its schema version and checksum. Check it against
-the run that continues it with [`Bilby.check_checkpoint`](@ref).
+the run that continues it with [`GWBayes.check_checkpoint`](@ref).
 """
 function load_checkpoint(path::AbstractString)
     format = _storage_format(path, "checkpoint")
@@ -185,7 +185,7 @@ end
 const CHECKPOINT_PROBES = 8
 
 """
-    Bilby.problem_fingerprint(problem::BayesianProblem) -> Bilby.StoredGroup
+    GWBayes.problem_fingerprint(problem::BayesianProblem) -> GWBayes.StoredGroup
 
 A description of a problem that a checkpoint stores and that a resumed run
 must match. It holds the parameter names and roles, the fixed values, the
@@ -312,7 +312,7 @@ _recorded_configuration(sampler::NamedTuple) =
     _decode_value(_encode_value(sampler, "the sampler configuration", true), "the sampler configuration")
 
 """
-    Bilby.check_checkpoint(checkpoint, source; problem, backend, backend_version, sampler, rng)
+    GWBayes.check_checkpoint(checkpoint, source; problem, backend, backend_version, sampler, rng)
 
 Reject a checkpoint that the run cannot continue, with an error that names the
 difference. `source` names the file in the messages.
@@ -320,7 +320,7 @@ difference. `source` names the file in the messages.
 - The checkpoint must come from the same `backend` and the same
   `backend_version`, whose state layout it holds.
 - The prior and the likelihood of `problem` must reproduce the recorded
-  [`Bilby.problem_fingerprint`](@ref), so that changed data, a changed model
+  [`GWBayes.problem_fingerprint`](@ref), so that changed data, a changed model
   or a changed prior are found.
 - `sampler`, the configuration of the sampler as a named tuple, must equal the
   recorded one.

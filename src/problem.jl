@@ -157,10 +157,10 @@ function _check_fixed_entry(name, fixed, value)
 end
 
 """
-    Bilby.flatten(x, θ::NamedTuple)
+    GWBayes.flatten(x, θ::NamedTuple)
 
 Vector of the sampled values of `θ` in the sample order of a prior or problem.
-Fixed parameters are left out. See also [`Bilby.unflatten`](@ref).
+Fixed parameters are left out. See also [`GWBayes.unflatten`](@ref).
 """
 function flatten(prior::IndependentPrior, θ::NamedTuple)
     entries = values(prior.entries)
@@ -208,12 +208,12 @@ function _check_shape(d::Distribution, value::AbstractArray)
 end
 
 """
-    Bilby.unflatten(x, coordinates::AbstractVector)
+    GWBayes.unflatten(x, coordinates::AbstractVector)
 
 Parameter point for a vector of sampled values in the sample order of a prior
 or problem. The point includes the fixed parameters. Values of discrete
 parameters are converted back to their integer type.
-See also [`Bilby.flatten`](@ref).
+See also [`GWBayes.flatten`](@ref).
 """
 function unflatten(prior::IndependentPrior{names}, x::AbstractVector{<:Real}) where {names}
     length(x) == dimension(prior) ||
@@ -342,7 +342,7 @@ Define a method for a likelihood type to supply the reference, or pass
 noise_log_likelihood(likelihood) = missing
 
 """
-    Bilby.is_differentiable(likelihood)
+    GWBayes.is_differentiable(likelihood)
 
 Whether automatic differentiation can take gradients of the likelihood. The
 default is `true`. Define a method that returns `false` for a likelihood that

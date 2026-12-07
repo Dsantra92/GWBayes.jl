@@ -6,10 +6,10 @@ using NestedSamplers: Nested
 
 # A Markov chain backend that numbers its draws by chain and iteration.
 struct StoredWalk end
-Bilby.capabilities(::StoredWalk) = SamplerCapabilities()
-function Bilby.run_backend(rng, problem::BayesianProblem, ::StoredWalk; draws = 6, chains = 2)
+GWBayes.capabilities(::StoredWalk) = SamplerCapabilities()
+function GWBayes.run_backend(rng, problem::BayesianProblem, ::StoredWalk; draws = 6, chains = 2)
     points = [rand(rng, problem.prior) for _ in 1:(draws * chains)]
-    return Bilby.SamplerOutput(;
+    return GWBayes.SamplerOutput(;
         draws = points,
         log_likelihood = [log_likelihood(problem, point) for point in points],
         chain = repeat(1:chains; inner = draws),
@@ -21,17 +21,17 @@ end
 struct PlanRecorder
     plans::Vector{Any}
 end
-Bilby.capabilities(::PlanRecorder) = SamplerCapabilities(; state_export = true)
-function Bilby.run_backend(rng, problem::BayesianProblem, sampler::PlanRecorder; checkpoint = nothing, draws = 3)
+GWBayes.capabilities(::PlanRecorder) = SamplerCapabilities(; state_export = true)
+function GWBayes.run_backend(rng, problem::BayesianProblem, sampler::PlanRecorder; checkpoint = nothing, draws = 3)
     push!(sampler.plans, checkpoint)
-    return Bilby.SamplerOutput(; draws = [rand(rng, problem.prior) for _ in 1:draws], earlier_sampling_time = 100.0)
+    return GWBayes.SamplerOutput(; draws = [rand(rng, problem.prior) for _ in 1:draws], earlier_sampling_time = 100.0)
 end
 
 # Read a file as a document, change it, and write it with a valid checksum.
 function rewrite_document(edit!, source, target)
-    document = Bilby.read_document(Val(:hdf5), source)
+    document = GWBayes.read_document(Val(:hdf5), source)
     edit!(document)
-    Bilby.write_document(Val(:hdf5), target, resign!(document))
+    GWBayes.write_document(Val(:hdf5), target, resign!(document))
     return target
 end
 
@@ -46,9 +46,9 @@ function failure_message(f)
 end
 
 @testset "Result files ($SUITE)" begin
-    extension = Base.get_extension(Bilby, :BilbyHDF5Ext)
+    extension = Base.get_extension(GWBayes, :GWBayesHDF5Ext)
     @test extension isa Module
-    @test isempty(Test.detect_ambiguities(Bilby, extension))
+    @test isempty(Test.detect_ambiguities(GWBayes, extension))
     data = regression_fixture()
     problem = fixed_noise_problem(data)
 
@@ -59,17 +59,17 @@ end
             @test save_result(path, result) == path
             loaded = load_result(path)
             @test same_result(result, loaded; settings = false)
-            @test loaded.provenance.settings.callback === Bilby.Opaque("typeof(sin)", "sin")
+            @test loaded.provenance.settings.callback === GWBayes.Opaque("typeof(sin)", "sin")
             @test loaded.native === nothing
             # A loaded result is written to an equal document.
             second = save_result(joinpath(directory, "second.HDF5"), loaded)
             @test same_result(loaded, load_result(second))
             checksum(file) = h5open(io -> read(attributes(io)["checksum"]), file, "r")
-            @test checksum(path) == checksum(second) == Bilby._document_checksum(Bilby._result_document(result))
+            @test checksum(path) == checksum(second) == GWBayes._document_checksum(GWBayes._result_document(result))
 
             # The file as any HDF5 reader sees it.
             h5open(path, "r") do file
-                @test read(attributes(file)["format"]) == "bilby.jl/result"
+                @test read(attributes(file)["format"]) == "gwbayes.jl/result"
                 @test read(attributes(file)["schema_version"]) == 1
                 @test sort(keys(file)) == ["evidence", "parameters", "posterior", "provenance", "weighted"]
                 @test read(attributes(file["parameters"])["sampled"]) == ["slope", "offsets", "grid", "count"]
@@ -93,7 +93,7 @@ end
             # Empty and absent fields
             minimal = SamplingResult(;
                 posterior = Samples((x = [1.0, 2.0],)), sampled_names = [:x],
-                provenance = Bilby.Provenance(sampler = "reader"),
+                provenance = GWBayes.Provenance(sampler = "reader"),
             )
             loaded = load_result(save_result(joinpath(directory, "minimal.h5"), minimal))
             @test same_result(minimal, loaded)
@@ -216,26 +216,26 @@ end
                 HDF5.delete_attribute(file, "schema_version")
                 attributes(file)["schema_version"] = 2
             end
-            @test_throws "$path has schema version 2, and this version of Bilby reads versions 1 to 1" load_result(path)
+            @test_throws "$path has schema version 2, and this version of GWBayes reads versions 1 to 1" load_result(path)
             cp(good, path; force = true)
             h5open(path, "r+") do file
                 HDF5.delete_attribute(file, "format")
-                attributes(file)["format"] = "bilby.jl/other"
+                attributes(file)["format"] = "gwbayes.jl/other"
             end
-            @test_throws "$path is not a file of the format bilby.jl/result, but of bilby.jl/other" load_result(path)
+            @test_throws "$path is not a file of the format gwbayes.jl/result, but of gwbayes.jl/other" load_result(path)
             h5open(file -> (file["values"] = [1.0, 2.0]), path, "w")
-            @test_throws "$path is not a file of the format bilby.jl/result. A result that Python Bilby saved is read with read_python_result" load_result(path)
+            @test_throws "$path is not a file of the format gwbayes.jl/result. A result that Python Bilby saved is read with read_python_result" load_result(path)
             h5open(file -> (file["values"] = [(a = 1, b = 2.0)]), path, "w")
-            @test_throws r"the entry /values of .* has the type Vector\{.*NamedTuple.*\}, which a Bilby document does not hold" load_result(path)
+            @test_throws r"the entry /values of .* has the type Vector\{.*NamedTuple.*\}, which a GWBayes document does not hold" load_result(path)
 
             # Shapes that disagree with the schema, in files with a valid checksum
             columns(document) = entry(document, "posterior", "columns")
             rewrite_document(good, path) do document
-                set_child!(columns(document), "slope", Bilby.StoredData([1.0, 2.0], "layout" => "scalar"))
+                set_child!(columns(document), "slope", GWBayes.StoredData([1.0, 2.0], "layout" => "scalar"))
             end
             @test_throws DimensionMismatch("the posterior column slope has 2 rows, expected 5") load_result(path)
             rewrite_document(good, path) do document
-                set_child!(entry(document, "weighted"), "log_weight", Bilby.StoredData([0.0, -1.0]))
+                set_child!(entry(document, "weighted"), "log_weight", GWBayes.StoredData([0.0, -1.0]))
             end
             @test_throws DimensionMismatch("column log_weight has 2 rows, expected 5") load_result(path)
             rewrite_document(document -> set_child!(columns(document), "grid", nothing), good, path)
@@ -271,14 +271,14 @@ end
                         converted = save_result(joinpath(directory, "$profile-$kind.h5"), result)
                         @test same_result(result, load_result(converted))
                     end
-                    @test_throws "$hdf5_file is not a file of the format bilby.jl/result. A result that Python Bilby saved is read with read_python_result" load_result(
+                    @test_throws "$hdf5_file is not a file of the format gwbayes.jl/result. A result that Python Bilby saved is read with read_python_result" load_result(
                         hdf5_file,
                     )
                 end
             end
 
             good = joinpath(directory, "good.h5")
-            @test_throws "$good is a file of the format bilby.jl/result and not a Python Bilby result. A result that Bilby.jl saved is read with load_result" read_python_result(
+            @test_throws "$good is a file of the format gwbayes.jl/result and not a Python Bilby result. A result that GWBayes.jl saved is read with load_result" read_python_result(
                 good,
             )
             path = joinpath(directory, "python.hdf5")
@@ -297,11 +297,11 @@ end
             recorder = PlanRecorder(Any[])
             path = joinpath(directory, "plan.h5")
             result = run_sampler(problem; sampler = recorder, seed = 1, checkpoint = path, draws = 4)
-            @test only(recorder.plans) isa Bilby.CheckpointPlan && only(recorder.plans).path == path
+            @test only(recorder.plans) isa GWBayes.CheckpointPlan && only(recorder.plans).path == path
             # The checkpoint is not a setting of the run, and the time before a resume counts.
             @test result.provenance.settings === (draws = 4,)
             @test result.provenance.sampling_time >= 100.0
-            plan = Bilby.CheckpointPlan(path; iterations = 10, resume = false)
+            plan = GWBayes.CheckpointPlan(path; iterations = 10, resume = false)
             run_sampler(problem; sampler = recorder, seed = 1, checkpoint = plan)
             @test recorder.plans[2] === plan
             run_sampler(problem; sampler = recorder, seed = 1)
@@ -316,7 +316,7 @@ end
             )
             absent = joinpath(directory, "absent", "run.h5")
             @test_throws "the directory of $absent does not exist" run_sampler(problem; sampler = recorder, checkpoint = absent)
-            @test_throws "checkpoint must be a path or a Bilby.CheckpointPlan, found Int64" run_sampler(
+            @test_throws "checkpoint must be a path or a GWBayes.CheckpointPlan, found Int64" run_sampler(
                 problem; sampler = recorder, checkpoint = 5,
             )
             @test length(recorder.plans) == 3 && !ispath(path)

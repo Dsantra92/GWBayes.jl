@@ -1,13 +1,13 @@
-module BilbyNestedSamplersExt
+module GWBayesNestedSamplersExt
 
-using Bilby: Bilby, BayesianProblem, SamplerCapabilities, SamplerOutput, StoredData, StoredGroup
+using GWBayes: GWBayes, BayesianProblem, SamplerCapabilities, SamplerOutput, StoredData, StoredGroup
 using NestedSamplers: NestedSamplers, Bounds, Nested, NestedModel
 using Random: AbstractRNG, Xoshiro
 
 const AbstractMCMC = NestedSamplers.AbstractMCMC
 const StatsBase = NestedSamplers.StatsBase
 
-function Bilby.capabilities(::Nested)
+function GWBayes.capabilities(::Nested)
     return SamplerCapabilities(;
         input = :likelihood, evidence = true, evidence_error = true, weighted_samples = true, state_export = true,
     )
@@ -29,9 +29,9 @@ end
 const EXCLUDED = -1.0e300
 
 """
-    Bilby.run_backend(rng, problem, sampler::NestedSamplers.Nested; settings...)
+    GWBayes.run_backend(rng, problem, sampler::NestedSamplers.Nested; settings...)
 
-Sample a [`Bilby.BayesianProblem`](@ref) with the static nested sampler of
+Sample a [`GWBayes.BayesianProblem`](@ref) with the static nested sampler of
 NestedSamplers. The sampler is built for the unit-cube dimension of the
 problem, `Nested(cube_dimension(problem), live_points; ...)`. Settings such as
 `dlogz`, `maxiter` and `maxcall` go to the sampling loop of NestedSamplers.
@@ -46,7 +46,7 @@ The native result is a `NamedTuple` with the unit-cube coordinates `cube`, the
 `log_evidence` and `log_evidence_err` that NestedSamplers reported, the
 `excluded` count described below and the final sampler `state`.
 
-With `checkpoint`, a [`Bilby.CheckpointPlan`](@ref), the run writes the live
+With `checkpoint`, a [`GWBayes.CheckpointPlan`](@ref), the run writes the live
 points, the points that left the live set, the bounds, the proposal scale, the
 evidence sums and the generator state to the file of the plan, and a later run
 continues from it. An iteration of the plan is one point leaving the live set.
@@ -58,31 +58,31 @@ as an uninterrupted one on the same versions of Julia and NestedSamplers.
 
 NestedSamplers shrinks the prior volume by a fixed factor for every point that
 leaves the live set. That overstates the remaining volume when starting points
-have a log likelihood of `-Inf`, because they leave together. Bilby replaces
+have a log likelihood of `-Inf`, because they leave together. GWBayes replaces
 the assumed shrinkage of those `excluded` points by the fraction of starting
 points that were valid, and adds the binomial uncertainty of that fraction to
 the evidence error.
 """
-function Bilby.run_backend(
+function GWBayes.run_backend(
         rng::AbstractRNG, problem::BayesianProblem, sampler::Nested;
-        checkpoint::Union{Nothing, Bilby.CheckpointPlan} = nothing, settings...,
+        checkpoint::Union{Nothing, GWBayes.CheckpointPlan} = nothing, settings...,
     )
-    expected = Bilby.cube_dimension(problem)
+    expected = GWBayes.cube_dimension(problem)
     sampler.ndims == expected || throw(ArgumentError(
         "the sampler was built for $(sampler.ndims) dimensions, but the prior takes $expected unit-cube " *
         "coordinates. Build it as Nested(cube_dimension(problem), live_points)",
     ))
     for name in (:chain_type, :add_live)
         haskey(settings, name) && throw(ArgumentError(
-            "$name cannot be set, because Bilby reads the steps and final live points of the run",
+            "$name cannot be set, because GWBayes reads the steps and final live points of the run",
         ))
     end
 
     evaluations = Ref(0)
     function cube_log_likelihood(u)
         evaluations[] += 1
-        point = Bilby.from_unit_cube(problem.prior, u)
-        value = Bilby.log_likelihood(problem.likelihood, point)
+        point = GWBayes.from_unit_cube(problem.prior, u)
+        value = GWBayes.log_likelihood(problem.likelihood, point)
         value < Inf || throw(ArgumentError("the log likelihood is $value at $point; it must be finite or -Inf"))
         return value
     end
@@ -100,11 +100,11 @@ function Bilby.run_backend(
     log_likelihood = map(_restore_excluded, reported.log_likelihood)
     log_weight = map((weight, value) -> value == EXCLUDED ? -Inf : weight, reported.log_weight, reported.log_likelihood)
 
-    correction = Bilby._excluded_start_correction(excluded, live)
+    correction = GWBayes._excluded_start_correction(excluded, live)
     error = hypot(state.logzerr, correction.log_evidence_err)
 
-    points = [Bilby.from_unit_cube(problem.prior, step.u) for step in steps]
-    kept = Bilby.rejection_resample(rng, log_weight)
+    points = [GWBayes.from_unit_cube(problem.prior, step.u) for step in steps]
+    kept = GWBayes.rejection_resample(rng, log_weight)
     return SamplerOutput(;
         draws = points[kept],
         log_likelihood = log_likelihood[kept],
@@ -139,7 +139,7 @@ const CHECKPOINT_SETTINGS = (:dlogz, :maxiter, :maxcall, :maxlogl, :progress)
 # The sampling loop of NestedSamplers, one step at a time, so that the state
 # between two steps can be written to a checkpoint and a run can start from it.
 function _sample_with_checkpoints(
-        rng, problem, model, sampler::Nested, evaluations, plan::Bilby.CheckpointPlan; settings...,
+        rng, problem, model, sampler::Nested, evaluations, plan::GWBayes.CheckpointPlan; settings...,
     )
     rng isa Xoshiro || throw(ArgumentError(
         "a checkpoint stores the state of a Random.Xoshiro generator, found $(typeof(rng)). " *
@@ -155,8 +155,8 @@ function _sample_with_checkpoints(
     started = time()
     owned = false
     if plan.resume && isfile(path)
-        saved = Bilby.load_checkpoint(path)
-        Bilby.check_checkpoint(
+        saved = GWBayes.load_checkpoint(path)
+        GWBayes.check_checkpoint(
             saved, path;
             problem, backend = BACKEND, backend_version = BACKEND_VERSION, sampler = configuration, rng,
         )
@@ -166,7 +166,7 @@ function _sample_with_checkpoints(
         fingerprint, initial_rng, earlier = saved.problem, saved.initial_rng, saved.sampling_time
         owned = true
     else
-        fingerprint, initial_rng, earlier = Bilby.problem_fingerprint(problem), copy(rng), 0.0
+        fingerprint, initial_rng, earlier = GWBayes.problem_fingerprint(problem), copy(rng), 0.0
         sample, state = AbstractMCMC.step(rng, model, sampler)
         steps = [sample]
     end
@@ -175,10 +175,10 @@ function _sample_with_checkpoints(
     while !NestedSamplers.nested_isdone(rng, model, sampler, steps, state, length(steps) + 1; progress = false, settings...)
         sample, state = AbstractMCMC.step(rng, model, sampler, state)
         push!(steps, sample)
-        Bilby.checkpoint_due(plan, state.it - written_iteration, time() - written) || continue
-        Bilby.save_checkpoint(
+        GWBayes.checkpoint_due(plan, state.it - written_iteration, time() - written) || continue
+        GWBayes.save_checkpoint(
             path,
-            Bilby.Checkpoint(;
+            GWBayes.Checkpoint(;
                 backend = BACKEND, backend_version = BACKEND_VERSION,
                 problem = fingerprint, sampler = configuration,
                 initial_rng, rng = copy(rng),
@@ -262,20 +262,20 @@ function _stored_bound(bound)
 end
 
 function _restored_bound(group::StoredGroup, dimension::Int, location)
-    kind = Bilby._attribute(group, "type", String, location)
+    kind = GWBayes._attribute(group, "type", String, location)
     kind == "none" && return nothing
-    kind == "NoBounds" && return Bounds.NoBounds{Float64}(Int(Bilby._attribute(group, "ndims", Integer, location)))
+    kind == "NoBounds" && return Bounds.NoBounds{Float64}(Int(GWBayes._attribute(group, "ndims", Integer, location)))
     if kind == "Ellipsoid"
         array(name, dims) = _array(group, name, dims, location)
         return Bounds.Ellipsoid{Float64}(
             array("center", (dimension,)), array("A", (dimension, dimension)),
             array("axes", (dimension, dimension)), array("axlens", (dimension,)),
-            Bilby._attribute(group, "volume", Float64, location),
+            GWBayes._attribute(group, "volume", Float64, location),
         )
     elseif kind == "MultiEllipsoid"
-        count = Int(Bilby._attribute(group, "count", Integer, location))
+        count = Int(GWBayes._attribute(group, "count", Integer, location))
         return Bounds.MultiEllipsoid([
-            _restored_bound(Bilby._child(group, string(index), StoredGroup, location), dimension, location)::Bounds.Ellipsoid{Float64}
+            _restored_bound(GWBayes._child(group, string(index), StoredGroup, location), dimension, location)::Bounds.Ellipsoid{Float64}
                 for index in 1:count
         ])
     end
@@ -283,7 +283,7 @@ function _restored_bound(group::StoredGroup, dimension::Int, location)
 end
 
 function _array(group::StoredGroup, name, dims, location)
-    value = Bilby._child(group, name, StoredData, location).value
+    value = GWBayes._child(group, name, StoredData, location).value
     value isa Array{Float64} && size(value) == dims ||
         throw(DimensionMismatch("the entry $name of $location is not a Float64 array of size $dims"))
     return value
@@ -291,7 +291,7 @@ end
 
 function _restored_state(group::StoredGroup, sampler::Nested, source)
     location = "the sampler state of $source"
-    number(name, T) = Bilby._attribute(group, name, T, location)
+    number(name, T) = GWBayes._attribute(group, name, T, location)
     it = Int(number("it", Integer))
     dimension, live = sampler.ndims, sampler.nactive
     us = _array(group, "live_u", (dimension, live), location)
@@ -319,7 +319,7 @@ function _restored_state(group::StoredGroup, sampler::Nested, source)
         since_update = Int(number("since_update", Integer)),
         has_bounds = number("has_bounds", Bool),
         active_bound = _restored_bound(
-            Bilby._child(group, "bound", StoredGroup, location), dimension, "the bound of $source",
+            GWBayes._child(group, "bound", StoredGroup, location), dimension, "the bound of $source",
         ),
     )
     return steps, state

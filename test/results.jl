@@ -50,7 +50,7 @@ import Tables
         # A nested-sampling style trace of log likelihoods and log prior-mass weights.
         log_likelihood_trace = [-9.0, -6.5, -4.0, -2.5, -1.75, -1.5]
         log_mass = log.([0.4, 0.3, 0.15, 0.08, 0.05, 0.02])
-        normalized = Bilby.normalize_log_weights(log_likelihood_trace .+ log_mass)
+        normalized = GWBayes.normalize_log_weights(log_likelihood_trace .+ log_mass)
         weights = exp.(normalized.log_weight)
         @test all(>=(0), weights)
         @test sum(weights) ≈ 1
@@ -58,16 +58,16 @@ import Tables
 
         # A constant likelihood offset shifts the evidence and leaves the weights alone.
         for offset in (-1234.5, 0.75, 4321.0)
-            shifted = Bilby.normalize_log_weights(log_likelihood_trace .+ offset .+ log_mass)
+            shifted = GWBayes.normalize_log_weights(log_likelihood_trace .+ offset .+ log_mass)
             @test isapprox(shifted.log_total, normalized.log_total + offset; atol = 1e-9, rtol = 0)
             @test isapprox(shifted.log_weight, normalized.log_weight; atol = 1e-9, rtol = 0)
         end
 
-        @test Bilby.normalize_log_weights([-Inf, 0.0, -Inf]).log_weight == [-Inf, 0.0, -Inf]
-        @test_throws r"no weights" Bilby.normalize_log_weights(Float64[])
-        @test_throws r"must not be NaN" Bilby.normalize_log_weights([0.0, NaN])
-        @test_throws r"finite, nonzero sum" Bilby.normalize_log_weights([-Inf, -Inf])
-        @test_throws r"finite, nonzero sum" Bilby.normalize_log_weights([0.0, Inf])
+        @test GWBayes.normalize_log_weights([-Inf, 0.0, -Inf]).log_weight == [-Inf, 0.0, -Inf]
+        @test_throws r"no weights" GWBayes.normalize_log_weights(Float64[])
+        @test_throws r"must not be NaN" GWBayes.normalize_log_weights([0.0, NaN])
+        @test_throws r"finite, nonzero sum" GWBayes.normalize_log_weights([-Inf, -Inf])
+        @test_throws r"finite, nonzero sum" GWBayes.normalize_log_weights([0.0, Inf])
     end
 
     prior = IndependentPrior(
@@ -93,7 +93,7 @@ import Tables
         @test samples.log_prior === nothing
         @test samples.log_weight === nothing
         for row in 1:3
-            @test samples[row] == Bilby.unflatten(prior, draws[row, :])
+            @test samples[row] == GWBayes.unflatten(prior, draws[row, :])
         end
         @test samples[begin] == samples[1]
         @test samples[end] == samples[3]
@@ -160,13 +160,13 @@ import Tables
     @testset "result" begin
         posterior = Samples(prior, draws; log_likelihood = [-1.0, -2.0, -3.0])
         weighted = Samples(prior, draws; log_weight = [0.0, -1.0, -2.0])
-        provenance = Bilby.Provenance(sampler = "reader")
+        provenance = GWBayes.Provenance(sampler = "reader")
         @test provenance.settings == (;)
         @test ismissing(provenance.seed) && ismissing(provenance.rng_type)
         @test provenance.initial_rng === nothing
         @test ismissing(provenance.likelihood_evaluations) && ismissing(provenance.sampling_time)
         @test provenance.julia_version == VERSION
-        @test provenance.bilby_version == v"0.1.0"
+        @test provenance.gwbayes_version == v"0.1.0"
 
         result = SamplingResult(;
             posterior, weighted, provenance,
@@ -221,7 +221,7 @@ import Tables
             (a = [1.0, 2.0, 3.0], b = [3.0, 4.0, 5.0], c = fill(5.0, 3));
             log_likelihood = [-1.0, -2.0, -3.0], log_weight = [-0.1, -1.3, -2.9],
         )
-        provenance = Bilby.Provenance(sampler = "reader")
+        provenance = GWBayes.Provenance(sampler = "reader")
         evidence = Evidence(log_evidence = -5.0, log_evidence_err = 0.1)
         result = SamplingResult(;
             posterior, weighted, evidence, provenance, sampled_names = (:a, :b), fixed_names = (:c,), native = :chain,

@@ -2,7 +2,7 @@
 
 julia_version = "1.13.3"
 manifest_format = "2.1"
-project_hash = "c3fd6457fa10cd712581420c751ddf4eeadb0e4e"
+project_hash = "5c73a89ec5488a78983ef50f1222f823045a2136"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -418,19 +418,6 @@ version = "0.16.5"
     LazyArrays = "5078a376-72f3-5289-bfd5-ec5146d43c02"
     Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
     ReverseDiff = "37e2e3b7-166d-5795-8a7a-e32c996b4267"
-
-[[deps.Bilby]]
-deps = ["Distributions", "LinearAlgebra", "LogExpFunctions", "Random", "SHA", "Tables"]
-path = "../../.."
-uuid = "a856380d-28d0-4c9e-967b-3eae64fe5535"
-version = "0.1.0"
-weakdeps = ["BAT", "HDF5", "NestedSamplers", "Turing"]
-
-    [deps.Bilby.extensions]
-    BilbyBATExt = "BAT"
-    BilbyHDF5Ext = "HDF5"
-    BilbyNestedSamplersExt = "NestedSamplers"
-    BilbyTuringExt = "Turing"
 
 [[deps.Calculus]]
 deps = ["LinearAlgebra"]
@@ -1091,6 +1078,19 @@ git-tree-sha1 = "f60436514e6d73f8ee069ae4ee0ff038fe96b69d"
 registries = "General"
 uuid = "46192b85-c4d5-4398-a991-12ede77f4527"
 version = "0.2.2"
+
+[[deps.GWBayes]]
+deps = ["Distributions", "LinearAlgebra", "LogExpFunctions", "Random", "SHA", "Tables"]
+path = "../../.."
+uuid = "a856380d-28d0-4c9e-967b-3eae64fe5535"
+version = "0.1.0"
+weakdeps = ["BAT", "HDF5", "NestedSamplers", "Turing"]
+
+    [deps.GWBayes.extensions]
+    GWBayesBATExt = "BAT"
+    GWBayesHDF5Ext = "HDF5"
+    GWBayesNestedSamplersExt = "NestedSamplers"
+    GWBayesTuringExt = "Turing"
 
 [[deps.Gamma]]
 git-tree-sha1 = "86f86b6168a016ed88e4ae4e64577b98c3b59e8e"

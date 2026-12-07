@@ -5,8 +5,8 @@ using Random: Xoshiro
 struct ReferencedLikelihood
     offset::Float64
 end
-Bilby.log_likelihood(likelihood::ReferencedLikelihood, θ::NamedTuple) = likelihood.offset - θ.x^2 / 2
-Bilby.noise_log_likelihood(likelihood::ReferencedLikelihood) = likelihood.offset - 8.0
+GWBayes.log_likelihood(likelihood::ReferencedLikelihood, θ::NamedTuple) = likelihood.offset - θ.x^2 / 2
+GWBayes.noise_log_likelihood(likelihood::ReferencedLikelihood) = likelihood.offset - 8.0
 
 function test_reference_density(actual, expected)
     @test actual isa Real
@@ -243,7 +243,7 @@ end
         @test_throws r"must return a distribution" log_likelihood(
             BayesianProblem(ObservationLikelihood(θ -> θ.x, [1.0]), prior), (x = 0.0,),
         )
-        @test Bilby.is_differentiable(BayesianProblem(θ -> 0.0, prior))
+        @test GWBayes.is_differentiable(BayesianProblem(θ -> 0.0, prior))
     end
 
     @testset "named parameters and sample order" begin
@@ -269,15 +269,15 @@ end
             amplitude = 0.5, offsets = [1.0, -2.0], count = 4, mixing = [0.1 0.3; 0.2 0.4],
             template = [1.0, 2.0, 3.0], scale = 2.5,
         )
-        flat = Bilby.flatten(prior, θ)
+        flat = GWBayes.flatten(prior, θ)
         @test flat == [0.5, 1.0, -2.0, 4.0, 0.1, 0.2, 0.3, 0.4]
-        restored = @inferred Bilby.unflatten(prior, flat)
+        restored = @inferred GWBayes.unflatten(prior, flat)
         @test restored == θ
         @test restored.count isa Int
         @test restored.template === prior.entries.template
         @test restored.scale === 2.5
-        @test_throws DimensionMismatch Bilby.unflatten(prior, flat[1:7])
-        @test_throws InexactError Bilby.unflatten(prior, [0.5, 1.0, -2.0, 4.5, 0.1, 0.2, 0.3, 0.4])
+        @test_throws DimensionMismatch GWBayes.unflatten(prior, flat[1:7])
+        @test_throws InexactError GWBayes.unflatten(prior, [0.5, 1.0, -2.0, 4.5, 0.1, 0.2, 0.3, 0.4])
 
         expected = logpdf(Normal(1.0, 2.0), 0.5) + logpdf(MvNormal(zeros(2), 4.0 * I), [1.0, -2.0]) +
                    logpdf(Poisson(3.0), 4) + logpdf(prior.entries.mixing, θ.mixing)
@@ -287,14 +287,14 @@ end
         # Fixed parameters may be omitted, and names may come in any order.
         sampled = (mixing = θ.mixing, count = 4, offsets = [1.0, -2.0], amplitude = 0.5)
         @test log_prior(prior, sampled) ≈ expected
-        @test Bilby.flatten(prior, sampled) == flat
+        @test GWBayes.flatten(prior, sampled) == flat
         @test_throws r"missing sampled parameter count" log_prior(prior, Base.structdiff(sampled, (count = 0,)))
         @test_throws r"unknown parameter extra" log_prior(prior, merge(sampled, (extra = 1.0,)))
         @test_throws r"parameter scale is fixed at 2.5" log_prior(prior, merge(θ, (scale = 3.0,)))
         @test_throws r"parameter template is fixed" log_prior(prior, merge(sampled, (template = [1.0, 2.0],)))
         @test_throws DimensionMismatch log_prior(prior, merge(θ, (offsets = [1.0, 2.0, 3.0],)))
         @test_throws r"expected a value with size \(2,\)" log_prior(prior, merge(θ, (offsets = 1.0,)))
-        @test_throws DimensionMismatch Bilby.flatten(prior, merge(θ, (mixing = [0.1 0.2],)))
+        @test_throws DimensionMismatch GWBayes.flatten(prior, merge(θ, (mixing = [0.1 0.2],)))
 
         problem = BayesianProblem(θ -> θ.scale * sum(θ.template) + θ.amplitude, prior)
         @test parameter_names(problem) == parameter_names(prior)
@@ -302,7 +302,7 @@ end
         @test coordinate_names(problem) == coordinate_names(prior)
         @test log_likelihood(problem, sampled) == 15.5
         @test log_likelihood(problem, flat) == 15.5
-        @test Bilby.unflatten(problem, Bilby.flatten(problem, sampled)) == θ
+        @test GWBayes.unflatten(problem, GWBayes.flatten(problem, sampled)) == θ
 
         draw = rand(Xoshiro(7), prior)
         @test draw == rand(Xoshiro(7), prior)

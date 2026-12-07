@@ -1,4 +1,4 @@
-name = "Bilby"
+name = "GWBayes"
 uuid = "a856380d-28d0-4c9e-967b-3eae64fe5535"
 version = "0.1.0"
 authors = ["Deeptendu Santra <deeptendu.santra@protonmail.com>"]
@@ -18,10 +18,10 @@ NestedSamplers = "41ceaf6f-1696-4a54-9b49-2e7a9ec3782e"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [extensions]
-BilbyBATExt = "BAT"
-BilbyHDF5Ext = "HDF5"
-BilbyNestedSamplersExt = "NestedSamplers"
-BilbyTuringExt = "Turing"
+GWBayesBATExt = "BAT"
+GWBayesHDF5Ext = "HDF5"
+GWBayesNestedSamplersExt = "NestedSamplers"
+GWBayesTuringExt = "Turing"
 
 [compat]
 BAT = "5.2"

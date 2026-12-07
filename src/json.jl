@@ -13,7 +13,7 @@ function _json_error(reader::JSONReader, message)
 end
 
 """
-    Bilby.parse_json(text; source = "the text")
+    GWBayes.parse_json(text; source = "the text")
 
 Parse JSON into dictionaries with text keys, vectors, strings, `Int64` or
 `BigInt` integers, `Float64` numbers, `Bool` and `nothing`. The literals

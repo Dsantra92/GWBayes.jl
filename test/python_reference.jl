@@ -533,7 +533,7 @@ function check_synthetic_gw_psd(fixture, expected_legacy::Bool)
     @test isapprox(ref_log_l[3], ref_noise_ll; atol = 1e-8, rtol = 1e-10)
 end
 
-# Compare a result that Bilby.jl read from a Python Bilby result file with the
+# Compare a result that GWBayes.jl read from a Python Bilby result file with the
 # values that Python Bilby reported for it. The fixture holds 12 significant digits.
 function check_python_result(result, fixture)
     agrees(actual, expected) = isapprox(actual, expected; rtol = 1.0e-10, atol = 1.0e-12)
@@ -544,11 +544,11 @@ function check_python_result(result, fixture)
     noise = fixture["log_noise_evidence"]
     @test fixture["use_ratio"] === true
 
-    @test Bilby.sampled_names(result) == sampled
-    @test Bilby.fixed_names(result) == fixed
+    @test GWBayes.sampled_names(result) == sampled
+    @test GWBayes.fixed_names(result) == fixed
     @test derived_names(result) == derived == (:sum,)
     @test parameter_names(result) == (sampled..., fixed..., derived...)
-    @test Bilby.coordinate_names(result) == fixture["search_parameter_keys"]
+    @test GWBayes.coordinate_names(result) == fixture["search_parameter_keys"]
 
     posterior = result.posterior
     @test length(posterior) == fixture["posterior_rows"]

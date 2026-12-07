@@ -190,7 +190,7 @@ end
         # Fixed parameters take no coordinates and the Dirichlet takes one less.
         @test dimension(prior) == 12
         @test cube_dimension(prior) == 11
-        @test Bilby.has_cube_transform(prior)
+        @test GWBayes.has_cube_transform(prior)
         u = [0.25, 0.3, 0.75, 0.2, 0.55, 0.1, 0.2, 0.3, 0.4, 0.6, 0.85]
         point = @inferred from_unit_cube(prior, u)
         @test keys(point) == parameter_names(prior)
@@ -240,7 +240,7 @@ end
 
         # Array-valued distributions without a transform are named.
         wide = IndependentPrior(x = Normal(), m = MvTDist(3.0, zeros(2), Matrix(1.0I, 2, 2)))
-        @test !Bilby.has_cube_transform(wide)
+        @test !GWBayes.has_cube_transform(wide)
         @test_throws r"no unit-cube transform is defined for a prior of type GenericMvTDist" cube_dimension(wide)
         @test_throws r"no unit-cube transform" from_unit_cube(wide, [0.5, 0.5, 0.5])
         @test_throws r"no unit-cube transform" to_unit_cube(wide, (x = 0.0, m = [0.0, 0.0]))
@@ -265,15 +265,15 @@ end
         @test dimension(prior) == 5
         @test cube_dimension(prior) == 5
         @test coordinate_names(prior) == ["x", "y", "offsets[1]", "offsets[2]", "z"]
-        @test Bilby.has_cube_transform(prior)
+        @test GWBayes.has_cube_transform(prior)
 
         point = (scale = 2.0, x = 0.8, y = 0.3, offsets = [1.0, -0.5], z = 0.25)
         expected = logpdf(Beta(2, 1), 0.8) + logpdf(Uniform(0, 0.8), 0.3) +
                    logpdf(MvNormal([0.8, 0.3], 4.0 * I), [1.0, -0.5]) + logpdf(Normal(0.5, 0.8), 0.25)
         @test (@inferred log_prior(prior, point)) ≈ expected
         @test log_prior(prior, Base.structdiff(point, (scale = 0,))) ≈ expected
-        @test log_prior(prior, Bilby.flatten(prior, point)) ≈ expected
-        @test Bilby.unflatten(prior, [0.8, 0.3, 1.0, -0.5, 0.25]) == point
+        @test log_prior(prior, GWBayes.flatten(prior, point)) ≈ expected
+        @test GWBayes.unflatten(prior, [0.8, 0.3, 1.0, -0.5, 0.25]) == point
         # Outside the support of an earlier parameter, later priors are not built.
         @test log_prior(prior, merge(point, (x = -0.5,))) == -Inf
         @test log_prior(prior, merge(point, (y = 0.9,))) == -Inf
@@ -388,8 +388,8 @@ end
         @test Samples(normalized, [0.8 0.4; 0.6 0.1]).parameters.x == [0.8, 0.6]
 
         # A mask has no transform from the unit cube.
-        @test !Bilby.has_cube_transform(normalized)
-        @test !Bilby.has_cube_transform(problem)
+        @test !GWBayes.has_cube_transform(normalized)
+        @test !GWBayes.has_cube_transform(problem)
         @test_throws r"constrained prior is a mask that has no unit-cube transform" from_unit_cube(normalized, [0.5, 0.5])
         @test_throws r"no unit-cube transform" cube_dimension(normalized)
         @test_throws r"no unit-cube transform" to_unit_cube(normalized, (x = 0.8, y = 0.4))
@@ -420,27 +420,27 @@ end
 
     @testset "rejection resampling" begin
         log_weights = log.([0.05, 0.4, 0.0, 0.2, 0.35])
-        rows = Bilby.rejection_resample(Xoshiro(1), log_weights)
-        @test rows == Bilby.rejection_resample(Xoshiro(1), log_weights)
+        rows = GWBayes.rejection_resample(Xoshiro(1), log_weights)
+        @test rows == GWBayes.rejection_resample(Xoshiro(1), log_weights)
         @test issorted(rows) && allunique(rows)
         @test 2 in rows
         @test !(3 in rows)
         # Shifting the log weights changes nothing, and equal weights keep every row.
-        @test Bilby.rejection_resample(Xoshiro(1), log_weights .+ 7.5) == rows
-        @test Bilby.rejection_resample(Xoshiro(2), fill(-3.0, 6)) == 1:6
+        @test GWBayes.rejection_resample(Xoshiro(1), log_weights .+ 7.5) == rows
+        @test GWBayes.rejection_resample(Xoshiro(2), fill(-3.0, 6)) == 1:6
 
         # Rows are kept in proportion to their weight.
         rng = Xoshiro(20261213)
         kept = zeros(Int, 5)
         for _ in 1:20_000
-            kept[Bilby.rejection_resample(rng, log_weights)] .+= 1
+            kept[GWBayes.rejection_resample(rng, log_weights)] .+= 1
         end
         @test kept[2] == 20_000
         @test kept[3] == 0
         @test isapprox(kept ./ 20_000, [0.125, 1.0, 0.0, 0.5, 0.875]; atol = 0.015)
 
-        @test_throws r"no weights to resample" Bilby.rejection_resample(Xoshiro(1), Float64[])
-        @test_throws r"must not be NaN" Bilby.rejection_resample(Xoshiro(1), [0.0, NaN])
-        @test_throws r"finite, nonzero maximum" Bilby.rejection_resample(Xoshiro(1), [-Inf, -Inf])
+        @test_throws r"no weights to resample" GWBayes.rejection_resample(Xoshiro(1), Float64[])
+        @test_throws r"must not be NaN" GWBayes.rejection_resample(Xoshiro(1), [0.0, NaN])
+        @test_throws r"finite, nonzero maximum" GWBayes.rejection_resample(Xoshiro(1), [-Inf, -Inf])
     end
 end

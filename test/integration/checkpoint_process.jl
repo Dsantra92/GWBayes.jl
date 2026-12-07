@@ -7,7 +7,7 @@
 # checkpoint from the stop iteration of the case on is in place. `resume`
 # continues the run from the checkpoint and saves the result.
 
-using Bilby
+using GWBayes
 import HDF5
 
 include(joinpath(@__DIR__, "checkpoint_case.jl"))
@@ -21,7 +21,7 @@ end
 function main(mode, checkpoint, output)
     case = checkpoint_case()
     callback = mode == "interrupt" ? (path, iteration) -> iteration >= case.stop && kill_this_process() : nothing
-    plan = Bilby.CheckpointPlan(checkpoint; iterations = case.interval, seconds = Inf, callback)
+    plan = GWBayes.CheckpointPlan(checkpoint; iterations = case.interval, seconds = Inf, callback)
     result = run_sampler(case.problem; sampler = case.sampler(), seed = case.seed, checkpoint = plan, case.settings...)
     mode == "resume" || error("the run finished before it was interrupted")
     save_result(output, result)

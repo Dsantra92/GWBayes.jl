@@ -3,10 +3,10 @@ using Random: Xoshiro
 # Helpers for stored documents. A storage format need not keep the order of
 # attributes and entries, so the tests read documents back in reverse order.
 
-scrambled(data::Bilby.StoredData) = Bilby.StoredData(data.value, reverse(data.attributes))
-function scrambled(group::Bilby.StoredGroup)
+scrambled(data::GWBayes.StoredData) = GWBayes.StoredData(data.value, reverse(data.attributes))
+function scrambled(group::GWBayes.StoredGroup)
     children = Pair{String, Any}[name => scrambled(child) for (name, child) in reverse(group.children)]
-    return Bilby.StoredGroup(reverse(group.attributes), children)
+    return GWBayes.StoredGroup(reverse(group.attributes), children)
 end
 
 function set_attribute!(node, name, value)
@@ -21,12 +21,12 @@ function set_child!(group, name, child)
     return group
 end
 
-entry(group, names...) = foldl((node, name) -> Bilby._optional_child(node, name), names; init = group)
+entry(group, names...) = foldl((node, name) -> GWBayes._optional_child(node, name), names; init = group)
 
 # Give a changed document the checksum of its contents, as a writer would.
-resign!(root) = set_attribute!(root, "checksum", Bilby._document_checksum(root))
+resign!(root) = set_attribute!(root, "checksum", GWBayes._document_checksum(root))
 
-stored_copy(result) = Bilby._document_result(scrambled(Bilby._result_document(result)), "memory")
+stored_copy(result) = GWBayes._document_result(scrambled(GWBayes._result_document(result)), "memory")
 
 same_bits(a::Vector{Float64}, b::Vector{Float64}) = reinterpret(UInt64, a) == reinterpret(UInt64, b)
 same_bits(a, b) = isequal(a, b)
@@ -37,11 +37,11 @@ function same_samples(a, b)
     return names == parameter_names(b) &&
         all(name -> typeof(a.parameters[name]) == typeof(b.parameters[name]), names) &&
         all(name -> same_bits(a.parameters[name], b.parameters[name]), names) &&
-        all(name -> same_bits(getfield(a, name), getfield(b, name)), Bilby.RESERVED_NAMES)
+        all(name -> same_bits(getfield(a, name), getfield(b, name)), GWBayes.RESERVED_NAMES)
 end
 
 function same_provenance(a, b; settings = true)
-    return all(fieldnames(Bilby.Provenance)) do field
+    return all(fieldnames(GWBayes.Provenance)) do field
         x, y = getfield(a, field), getfield(b, field)
         field === :initial_rng && return x == y
         field === :settings && !settings && return true
@@ -90,11 +90,11 @@ function storage_result(;
         log_likelihood = [-1.0, -Inf, 1.0e300, -1.0e300, 0.0],
         log_weight = [-0.3, -Inf, -2.0, -7.5, -1.1],
     )
-    provenance = Bilby.Provenance(;
+    provenance = GWBayes.Provenance(;
         sampler = "test sampler", settings, label = "run 1", metadata,
         rng_type = "Random.Xoshiro", seed, initial_rng = Xoshiro(20261401),
         likelihood_ratio = true, likelihood_evaluations = 1_234, sampling_time = 0.25,
-        julia_version = v"1.10.4", bilby_version = v"0.0.9-dev",
+        julia_version = v"1.10.4", gwbayes_version = v"0.0.9-dev",
     )
     coordinates = ["slope", "offsets[1]", "offsets[2]", ("grid[$i,$j]" for j in 1:3 for i in 1:2)..., "count"]
     return SamplingResult(;

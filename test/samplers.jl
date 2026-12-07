@@ -12,22 +12,22 @@ Base.@kwdef struct PriorMonteCarlo
     likelihood_ratio::Bool = false
 end
 
-function Bilby.capabilities(::PriorMonteCarlo)
+function GWBayes.capabilities(::PriorMonteCarlo)
     return SamplerCapabilities(;
         input = :likelihood, evidence = true, evidence_error = true, weighted_samples = true, discrete = true,
     )
 end
 
-function Bilby.run_backend(rng, problem, sampler::PriorMonteCarlo; posterior_draws = 500)
+function GWBayes.run_backend(rng, problem, sampler::PriorMonteCarlo; posterior_draws = 500)
     points = [rand(rng, problem.prior) for _ in 1:sampler.draws]
     evaluate = sampler.likelihood_ratio ? log_likelihood_ratio : log_likelihood
     likelihoods = [evaluate(problem, point) for point in points]
-    normalized = Bilby.normalize_log_weights(likelihoods)
+    normalized = GWBayes.normalize_log_weights(likelihoods)
     weights = exp.(normalized.log_weight)
     relative_variance = sampler.draws * sum(abs2, weights) - 1
     positions = (rand(rng) .+ (0:(posterior_draws - 1))) ./ posterior_draws
     chosen = min.(searchsortedfirst.(Ref(cumsum(weights)), positions), sampler.draws)
-    return Bilby.SamplerOutput(;
+    return GWBayes.SamplerOutput(;
         draws = points[chosen],
         log_likelihood = likelihoods[chosen],
         weighted_draws = points,
@@ -46,23 +46,23 @@ Base.@kwdef struct PriorWalk
     calls::Base.RefValue{Int} = Ref(0)
 end
 
-Bilby.capabilities(sampler::PriorWalk) = SamplerCapabilities(; requires_gradient = sampler.requires_gradient)
+GWBayes.capabilities(sampler::PriorWalk) = SamplerCapabilities(; requires_gradient = sampler.requires_gradient)
 
-function Bilby.run_backend(rng, problem, sampler::PriorWalk; draws = 4)
+function GWBayes.run_backend(rng, problem, sampler::PriorWalk; draws = 4)
     sampler.calls[] += 1
     matrix = zeros(draws, dimension(problem))
     for row in 1:draws
-        matrix[row, :] = Bilby.flatten(problem, rand(rng, problem.prior))
+        matrix[row, :] = GWBayes.flatten(problem, rand(rng, problem.prior))
     end
-    return Bilby.SamplerOutput(; draws = matrix)
+    return GWBayes.SamplerOutput(; draws = matrix)
 end
 
 # A Markov chain backend that numbers its draws by chain and iteration.
 struct ChainedWalk end
-Bilby.capabilities(::ChainedWalk) = SamplerCapabilities()
-function Bilby.run_backend(rng, problem::BayesianProblem, ::ChainedWalk; draws = 3, chains = 2, warmup = 10)
+GWBayes.capabilities(::ChainedWalk) = SamplerCapabilities()
+function GWBayes.run_backend(rng, problem::BayesianProblem, ::ChainedWalk; draws = 3, chains = 2, warmup = 10)
     points = [rand(rng, problem.prior) for _ in 1:(draws * chains)]
-    return Bilby.SamplerOutput(;
+    return GWBayes.SamplerOutput(;
         draws = points,
         log_likelihood = [log_likelihood(problem, point) for point in points],
         chain = repeat(1:chains; inner = draws),
@@ -70,22 +70,22 @@ function Bilby.run_backend(rng, problem::BayesianProblem, ::ChainedWalk; draws =
     )
 end
 
-# A model of another package, which has no Bilby prior, and its backend.
+# A model of another package, which has no GWBayes prior, and its backend.
 struct ForeignModel
     scale::Float64
 end
 struct ForeignModelSampler
     layout::Symbol
 end
-Bilby.capabilities(::ForeignModelSampler) = SamplerCapabilities()
-function Bilby.run_backend(rng, model::ForeignModel, sampler::ForeignModelSampler; draws = 4)
+GWBayes.capabilities(::ForeignModelSampler) = SamplerCapabilities()
+function GWBayes.run_backend(rng, model::ForeignModel, sampler::ForeignModelSampler; draws = 4)
     points = map(1:draws) do _
         (rate = model.scale * rand(rng), pair = (shift = randn(rng), weights = rand(rng, 2)), grid = rand(rng, 2, 2))
     end
     columns = (rate = map(p -> p.rate, points), pair = map(p -> p.pair, points), grid = map(p -> p.grid, points))
     parameters = sampler.layout === :columns ? columns :
         sampler.layout === :rows ? points : sampler.layout === :empty ? empty(points) : reduce(hcat, columns.rate)
-    return Bilby.SamplerOutput(;
+    return GWBayes.SamplerOutput(;
         draws = parameters,
         log_likelihood = zeros(draws),
         log_prior = fill(-log(model.scale), draws),
@@ -97,32 +97,32 @@ end
 
 # Backends that break the contract in one way each.
 struct SilentEvidence end
-Bilby.capabilities(::SilentEvidence) = SamplerCapabilities(; evidence = true, evidence_error = true, weighted_samples = true)
-Bilby.run_backend(rng, problem, ::SilentEvidence) = Bilby.SamplerOutput(; draws = [rand(rng, problem.prior)])
+GWBayes.capabilities(::SilentEvidence) = SamplerCapabilities(; evidence = true, evidence_error = true, weighted_samples = true)
+GWBayes.run_backend(rng, problem, ::SilentEvidence) = GWBayes.SamplerOutput(; draws = [rand(rng, problem.prior)])
 
 struct UnreferencedRatio end
-Bilby.capabilities(::UnreferencedRatio) = SamplerCapabilities()
-function Bilby.run_backend(rng, problem, ::UnreferencedRatio)
-    return Bilby.SamplerOutput(; draws = [rand(rng, problem.prior)], likelihood_ratio = true)
+GWBayes.capabilities(::UnreferencedRatio) = SamplerCapabilities()
+function GWBayes.run_backend(rng, problem, ::UnreferencedRatio)
+    return GWBayes.SamplerOutput(; draws = [rand(rng, problem.prior)], likelihood_ratio = true)
 end
 
 struct UnweightedDraws end
-Bilby.capabilities(::UnweightedDraws) = SamplerCapabilities()
-function Bilby.run_backend(rng, problem, ::UnweightedDraws)
+GWBayes.capabilities(::UnweightedDraws) = SamplerCapabilities()
+function GWBayes.run_backend(rng, problem, ::UnweightedDraws)
     point = rand(rng, problem.prior)
-    return Bilby.SamplerOutput(; draws = [point], weighted_draws = [point])
+    return GWBayes.SamplerOutput(; draws = [point], weighted_draws = [point])
 end
 
 struct RawOutput end
-Bilby.capabilities(::RawOutput) = SamplerCapabilities()
-Bilby.run_backend(rng, problem, ::RawOutput) = [rand(rng, problem.prior)]
+GWBayes.capabilities(::RawOutput) = SamplerCapabilities()
+GWBayes.run_backend(rng, problem, ::RawOutput) = [rand(rng, problem.prior)]
 
 struct WrongCapabilities end
-Bilby.capabilities(::WrongCapabilities) = (evidence = true,)
+GWBayes.capabilities(::WrongCapabilities) = (evidence = true,)
 
 struct ForeignLikelihood end
-Bilby.log_likelihood(::ForeignLikelihood, θ::NamedTuple) = -θ.x^2 / 2
-Bilby.is_differentiable(::ForeignLikelihood) = false
+GWBayes.log_likelihood(::ForeignLikelihood, θ::NamedTuple) = -θ.x^2 / 2
+GWBayes.is_differentiable(::ForeignLikelihood) = false
 
 struct UnknownSampler end
 
@@ -201,7 +201,7 @@ end
         @test provenance.likelihood_evaluations == 40_000
         @test provenance.sampling_time >= 0
         @test provenance.julia_version == VERSION
-        @test provenance.bilby_version == v"0.1.0"
+        @test provenance.gwbayes_version == v"0.1.0"
         @test occursin("log_evidence: ", sprint(show, MIME"text/plain"(), result))
     end
 
@@ -338,7 +338,7 @@ end
         @test run_sampler(problem; sampler = PriorWalk(), seed = 8).posterior.chain === nothing
     end
 
-    @testset "models without a Bilby prior" begin
+    @testset "models without a GWBayes prior" begin
         model = ForeignModel(4.0)
         for layout in (:columns, :rows)
             result = run_sampler(model; sampler = ForeignModelSampler(layout), seed = 9, draws = 6, label = "foreign")
@@ -350,7 +350,7 @@ end
                   ["rate", "pair.shift", "pair.weights[1]", "pair.weights[2]", "grid[1,1]", "grid[2,1]", "grid[1,2]", "grid[2,2]"]
             @test posterior.parameters.rate == [point.rate for point in result.native]
             @test posterior[4] == result.native[4]
-            # The backend supplies the log prior, because Bilby cannot evaluate it.
+            # The backend supplies the log prior, because GWBayes cannot evaluate it.
             @test posterior.log_prior == fill(-log(4.0), 6)
             @test posterior.log_likelihood == zeros(6)
             @test posterior.chain == ones(Int, 6) && posterior.iteration == 1:6
@@ -395,7 +395,7 @@ end
         gradient = PriorWalk(requires_gradient = true)
         @test run_sampler(problem; sampler = gradient, seed = 1) isa SamplingResult
         foreign = BayesianProblem(ForeignLikelihood(), (x = Normal(),))
-        @test !Bilby.is_differentiable(foreign)
+        @test !GWBayes.is_differentiable(foreign)
         @test_throws r"needs gradients, but the likelihood is not differentiable" run_sampler(
             foreign; sampler = gradient,
         )
@@ -418,11 +418,11 @@ end
             )
         end
 
-        @test_throws r"no Bilby sampler backend is defined for .*UnknownSampler" run_sampler(
+        @test_throws r"no GWBayes sampler backend is defined for .*UnknownSampler" run_sampler(
             problem; sampler = UnknownSampler(),
         )
         @test_throws r"must be a SamplerCapabilities" run_sampler(problem; sampler = WrongCapabilities())
-        @test_throws r"must return a Bilby.SamplerOutput" run_sampler(problem; sampler = RawOutput())
+        @test_throws r"must return a GWBayes.SamplerOutput" run_sampler(problem; sampler = RawOutput())
         @test_throws r"weighted_draws and log_weight together" run_sampler(problem; sampler = UnweightedDraws())
         @test_throws UndefKeywordError run_sampler(problem)
 
@@ -461,18 +461,18 @@ end
     end
 
     @testset "excluded starting points of a nested sampler" begin
-        @test Bilby._excluded_start_correction(0, 400) == (log_evidence = 0.0, log_evidence_err = 0.0)
-        correction = Bilby._excluded_start_correction(200, 400)
+        @test GWBayes._excluded_start_correction(0, 400) == (log_evidence = 0.0, log_evidence_err = 0.0)
+        correction = GWBayes._excluded_start_correction(200, 400)
         @test correction.log_evidence ≈ 0.5 + log(0.5)
         @test correction.log_evidence_err ≈ 0.5 / sqrt(200)
         # With the variance of the assumed shrinkage, the added error makes up
         # the binomial variance of the log of the valid fraction.
         for (excluded, live) in ((200, 400), (30, 500), (900, 1000))
             valid = 1 - excluded / live
-            added = Bilby._excluded_start_correction(excluded, live).log_evidence_err
+            added = GWBayes._excluded_start_correction(excluded, live).log_evidence_err
             @test excluded / live^2 + added^2 ≈ (1 - valid) / (valid * live)
         end
         # The corrected volume is the valid fraction, whatever was assumed.
-        @test -30 / 500 + Bilby._excluded_start_correction(30, 500).log_evidence ≈ log(470 / 500)
+        @test -30 / 500 + GWBayes._excluded_start_correction(30, 500).log_evidence ≈ log(470 / 500)
     end
 end

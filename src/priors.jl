@@ -182,7 +182,7 @@ function _to_cube_entries!(u, i, entries::Tuple, point::Tuple)
 end
 
 """
-    Bilby.has_cube_transform(x)
+    GWBayes.has_cube_transform(x)
 
 Whether [`from_unit_cube`](@ref) is defined for a prior or problem.
 """
