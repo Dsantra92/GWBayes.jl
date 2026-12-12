@@ -39,6 +39,25 @@ returns a `SamplingResult` with posterior draws as a
 evidence and provenance. A backend supports a sampler type by defining
 `GWBayes.capabilities` and `GWBayes.run_backend` for it.
 
+## Installation
+
+The repository uses SHA-256 object IDs, which the libgit2 library inside
+Julia's package manager cannot read yet. `Pkg.add` and `Pkg.develop` with
+this URL therefore fail with `unknown remote object format 'sha256'`, even
+with `JULIA_PKG_USE_CLI_GIT=true`. Clone the repository with `git` 2.42 or
+newer and develop it from its path:
+
+```sh
+git clone https://github.com/Dsantra92/GWBayes.jl
+julia --project=path/to/your/project -e 'using Pkg; Pkg.develop(path="GWBayes.jl")'
+```
+
+Pkg then reads the package from the clone without using Git, so `using
+GWBayes`, `Pkg.update` and `Pkg.test("GWBayes")` work as usual. Update the
+package with `git pull` in the clone. The dependencies come from the General
+registry, and the backends are added the usual way, such as
+`Pkg.add("Turing")`. The package is not registered.
+
 ## Priors
 
 A named tuple of distributions and fixed values is an independent prior. A
